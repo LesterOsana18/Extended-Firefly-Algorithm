@@ -1,0 +1,17 @@
+Java code of Firefly algorithm  
+Developed by Oðuz Emrah Turgut (oeturgut@hotmail.com)
+
+Reference to the article entitled as 
+  " Yang, X. S. (2009). "Firefly algorithms for multimodal optimization. 
+    Stochastic Algorithms: Foundations and Applications, SAGA 2009. Lecture Notes in Computer Sciences 5792. pp. 169–178 "
+
++ This is the simple and pure version of the Firefly algorithm  Java code. 
++ Alterations or any damage to this version of the code is not under responsibility of the developer.
++ This code is not developed for any merchandising attempts, only to guide for users who making research on metaheuristic algorithms
++ Includes multidimensional optimization benchmark functions to assess the performance of the proposed method
+ 
+  
+   
+
+
+
