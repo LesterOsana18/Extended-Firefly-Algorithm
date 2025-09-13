@@ -8,7 +8,7 @@ import java.util.Arrays;
 /**
  * Firefly Algorithm (Xin-She Yang, 2008) implementation in Java.
  */
-public class FireflyAlgorithm {
+public class ExtendedFireflyAlgorithm {
 
     // Algorithm parameters
     private double gamma;     // Light absorption coefficient
@@ -47,7 +47,7 @@ public class FireflyAlgorithm {
     /**
      * Constructor to initialize the Firefly Algorithm.
      */
-    public FireflyAlgorithm(
+    public ExtendedFireflyAlgorithm(
             ObjectiveFunction function,
             int numFireflies,
             double[] lowerBound,

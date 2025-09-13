@@ -1,5 +1,5 @@
 import core.DataLoader;
-import core.FireflyAlgorithm;
+import core.ExtendedFireflyAlgorithm;
 import core.FlowAllocator;
 import core.ObjectiveFunction;
 import objectives.ThesisObjective;
@@ -53,7 +53,7 @@ public class ThesisRunner {
             iterationLog.append("=== Iteration log ===\n");
 
             //Firefly Algorithm Parameters
-            FireflyAlgorithm fa = new FireflyAlgorithm(
+            ExtendedFireflyAlgorithm fa = new ExtendedFireflyAlgorithm(
                 thesisObj,
                 50,
                 lower,
