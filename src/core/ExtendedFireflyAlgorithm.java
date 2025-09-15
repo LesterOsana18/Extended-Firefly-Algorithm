@@ -292,6 +292,68 @@ public class ExtendedFireflyAlgorithm {
         updateBest(candidate, value);
     }
 
+    // ---------------------------------------------------------------------
+    // TODO: Dynamic Self-Adaptive Adjustments
+    // ---------------------------------------------------------------------
+
+    /**
+     * Compute the self-adaptive inertia weight for the current iteration.
+     *
+     * This method should not mutate state; it just returns the scalar w_t.
+     *
+     * @param t current iteration (1-based recommended)
+     * @param T maximum number of iterations (generations)
+     * @param w1 initial inertia weight (e.g., 0.9)
+     * @param w2 final inertia weight (e.g., 0.4)
+     * @param b decay strength (e.g., 1.0)
+     * @return the inertia weight w_t for iteration t
+     */
+    public double computeSelfAdaptiveInertiaWeight(int t, int T, double w1, double w2, double b) {
+        // TODO: Implement the Self-Adaptive Inertia Weight Here.
+
+        // Placeholder returns NaN to make unimplemented usage, change it when done.
+        return Double.NaN;
+    }
+
+    /**
+     * Compute the dynamic step-size factor c used to scale the random step component.
+     *
+     * This method should not mutate state; it just returns the scalar c for iteration t.
+     *
+     * @param t current iteration (1-based recommended)
+     * @param T maximum number of iterations (generations)
+     * @param theta decay rate per dimension (e.g., 0.9)
+     * @param D problem dimension (e.g., this.dimensions)
+     * @return the dynamic step-size factor c for iteration t
+     */
+    public double computeDynamicStepFactor(int t, int T, double theta, int D) {
+        // TODO: Implement the Dynamic Step Factor Here.
+
+        // Placeholder returns NaN to make unimplemented usage, change it when done.
+        return Double.NaN;
+    }
+
+    /**
+     * Compute attractiveness with a minimum floor between firefly i and j.
+     *
+     * We'll use this when updating positions to prevent attractiveness from vanishing;
+     * it replaces the usual beta0 * exp(-gamma * r^2) form.
+     *
+     * This method should not mutate state; it just returns the scalar beta(r_ij).
+     *
+     * @param r distance between i and j (non-negative)
+     * @param gamma light absorption coefficient
+     * @param beta0 base attractiveness at r = 0 (typically 1.0)
+     * @param betaMin minimum attractiveness floor (e.g., 0.2)
+     * @return the attractiveness value beta(r) with minimum floor applied
+     */
+    public double computeAttractivenessWithMin(double r, double gamma, double beta0, double betaMin) {
+        // TODO: Implement the Attractiveness with minimum attractiveness here.
+
+        // Placeholder returns NaN to make unimplemented usage, change it when done.
+        return Double.NaN;
+    }
+
     private double clamp(double v, int d) {
         if (v < lowerBound[d]) return lowerBound[d];
         if (v > upperBound[d]) return upperBound[d];
