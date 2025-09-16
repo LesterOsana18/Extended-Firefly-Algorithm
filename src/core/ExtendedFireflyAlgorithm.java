@@ -28,6 +28,7 @@ public class ExtendedFireflyAlgorithm {
     private double bestValue;
 
     private ObjectiveFunction function;
+    private DataLoader.Data data;
 
     private double[] lowerBound;
     private double[] upperBound;
@@ -49,6 +50,7 @@ public class ExtendedFireflyAlgorithm {
      */
     public ExtendedFireflyAlgorithm(
             ObjectiveFunction function,
+            DataLoader.Data data,
             int numFireflies,
             double[] lowerBound,
             double[] upperBound,
@@ -59,6 +61,7 @@ public class ExtendedFireflyAlgorithm {
             int generations
     ) {
         this.function = function;
+        this.data = data;
         this.numFireflies = numFireflies;
         this.dimensions = lowerBound.length;
         this.gamma = gamma;
@@ -107,7 +110,20 @@ public class ExtendedFireflyAlgorithm {
                         randomWalk(i);
                     }
                 }
+
+            // --- THE OBJECTIVE FUNCTION FILTERING ---
+            // Check if the new position of firefly 'i' is feasible.
+            boolean feasible = DomainConstraintEvaluator.isFeasible(fireflies[i], this.data, dimensions / data.C, data.C);//parameters: solution vector, base data, zone, personnel class
+
+            if (feasible) {
+                // If it's feasible, evaluate its fitness as normal.
                 brightness[i] = function.evaluate(fireflies[i]);
+            } else {
+                // If it's infeasible, "discard" it by giving it the worst possible score.
+                //Change this value to NEGATIVE_INFINITY when objective function is changed for maximization.
+                brightness[i] = Double.POSITIVE_INFINITY;
+            }
+
                 updateBest(fireflies[i], brightness[i]);
 
                 // High-frequency callback after updating each firefly i

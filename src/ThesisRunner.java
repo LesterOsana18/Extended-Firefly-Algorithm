@@ -55,6 +55,7 @@ public class ThesisRunner {
             //Firefly Algorithm Parameters
             ExtendedFireflyAlgorithm fa = new ExtendedFireflyAlgorithm(
                 thesisObj,
+                data,
                 50,
                 lower,
                 upper,
