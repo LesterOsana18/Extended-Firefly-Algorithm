@@ -21,6 +21,11 @@ public class ExtendedFireflyAlgorithm {
     private int dimensions;   // Number of variables
     private int generations;  // Number of iterations
 
+    // Hamming distance diversity control parameters
+    private double diversityThresholdPercentage; // Percentage for diversity threshold (c in the formula)
+    private int stringLength; // Length L for binary encoding (for Hamming distance)
+    private int bitsPerDimension; // Number of bits per dimension for binary encoding
+
     // Firefly states
     private double[][] fireflies; // Positions of fireflies
     private double[] brightness;  // Objective values
@@ -34,7 +39,7 @@ public class ExtendedFireflyAlgorithm {
 
     // Optional per-iteration progress reporting
     public interface ProgressListener {
-        void onIteration(int generation, double[] bestSolution);
+        void onIteration(int generation, double[] bestSolution, int reinitializedCount);
     }
     private ProgressListener progressListener;
 
@@ -45,7 +50,54 @@ public class ExtendedFireflyAlgorithm {
     private StepListener stepListener;
 
     /**
-     * Constructor to initialize the Firefly Algorithm.
+     * Constructor to initialize the Firefly Algorithm with Hamming Distance diversity control.
+     */
+    public ExtendedFireflyAlgorithm(
+            ObjectiveFunction function,
+            int numFireflies,
+            double[] lowerBound,
+            double[] upperBound,
+            double gamma,
+            double beta0,
+            double alpha0,
+            double alphaFinal,
+            int generations,
+            double diversityThresholdPercentage,
+            int bitsPerDimension
+    ) {
+        // Validate muna if yung bound arrays have matching lengths
+        if (lowerBound.length != upperBound.length) {
+            throw new IllegalArgumentException(
+                "Lower bound array length (" + lowerBound.length +
+                ") must equal upper bound array length (" + upperBound.length + ")"
+            );
+        }
+
+        this.function = function;
+        this.numFireflies = numFireflies;
+        this.dimensions = lowerBound.length;
+        this.gamma = gamma;
+        this.beta0 = beta0;
+        this.alpha0 = alpha0;
+        this.alphaFinal = alphaFinal;
+        this.generations = generations;
+        this.diversityThresholdPercentage = diversityThresholdPercentage;
+        this.bitsPerDimension = bitsPerDimension;
+        this.stringLength = dimensions * bitsPerDimension; // Total length L
+
+        this.lowerBound = Arrays.copyOf(lowerBound, lowerBound.length);
+        this.upperBound = Arrays.copyOf(upperBound, upperBound.length);
+
+        this.fireflies = new double[numFireflies][dimensions];
+        this.brightness = new double[numFireflies];
+        this.bestSolution = new double[dimensions];
+        this.bestValue = Double.MAX_VALUE;
+
+        initializePopulation(lowerBound, upperBound);
+    }
+
+    /**
+     * Constructor with default Hamming distance parameters for backward compatibility.
      */
     public ExtendedFireflyAlgorithm(
             ObjectiveFunction function,
@@ -58,24 +110,8 @@ public class ExtendedFireflyAlgorithm {
             double alphaFinal,
             int generations
     ) {
-        this.function = function;
-        this.numFireflies = numFireflies;
-        this.dimensions = lowerBound.length;
-        this.gamma = gamma;
-        this.beta0 = beta0;
-        this.alpha0 = alpha0;
-        this.alphaFinal = alphaFinal;
-        this.generations = generations;
-
-    this.lowerBound = Arrays.copyOf(lowerBound, lowerBound.length);
-    this.upperBound = Arrays.copyOf(upperBound, upperBound.length);
-
-    this.fireflies = new double[numFireflies][dimensions];
-        this.brightness = new double[numFireflies];
-        this.bestSolution = new double[dimensions];
-        this.bestValue = Double.MAX_VALUE;
-
-    initializePopulation(lowerBound, upperBound);
+        this(function, numFireflies, lowerBound, upperBound, gamma, beta0, alpha0, alphaFinal,
+             generations, 0.1, 8); // Default: 10% threshold, 8 bits per dimension
     }
 
     /**
@@ -94,7 +130,7 @@ public class ExtendedFireflyAlgorithm {
     }
 
     /**
-     * Run the Firefly Algorithm optimization.
+     * Run the Firefly Algorithm optimization with diversity control.
      */
     public void optimize() {
 
@@ -116,6 +152,9 @@ public class ExtendedFireflyAlgorithm {
                 }
             }
 
+            // Apply diversity control using Hamming distance
+            int reinitializedCount = applyDiversityControl();
+
             // Random walk for the best firefly to avoid stagnation
             randomWalkBest();
 
@@ -124,9 +163,98 @@ public class ExtendedFireflyAlgorithm {
 
             // Progress callback after each generation
             if (progressListener != null) {
-                progressListener.onIteration(gen + 1, Arrays.copyOf(bestSolution, dimensions));
+                progressListener.onIteration(gen + 1, Arrays.copyOf(bestSolution, dimensions), reinitializedCount);
             }
         }
+    }
+
+    /**
+     * Apply diversity control using Hamming distance.
+     * Returns the number of fireflies that were reinitialized.
+     */
+    private int applyDiversityControl() {
+        double threshold = diversityThresholdPercentage * stringLength; // TH = c × L
+        int reinitializedCount = 0;
+        boolean[] reinitialized = new boolean[numFireflies];
+
+        for (int i = 0; i < numFireflies; i++) {
+            if (reinitialized[i]) continue;
+
+            for (int j = i + 1; j < numFireflies; j++) {
+                if (reinitialized[j]) continue;
+
+                double hammingDistance = calculateHammingDistance(fireflies[i], fireflies[j]);
+
+                if (hammingDistance < threshold) {
+                    // Fireflies are too similar, reinitialize the one with worse fitness
+                    int toReinitialize = (brightness[i] < brightness[j]) ? j : i;
+
+                    if (!reinitialized[toReinitialize]) {
+                        reinitializeFirefly(toReinitialize);
+                        reinitialized[toReinitialize] = true;
+                        reinitializedCount++;
+                    }
+                }
+            }
+        }
+
+        return reinitializedCount;
+    }
+
+    /**
+     * Calculate Hamming distance between two fireflies' solutions.
+     * Uses binary encoding of the continuous values.
+     */
+    private double calculateHammingDistance(double[] solution1, double[] solution2) {
+        String binaryStr1 = solutionToBinaryString(solution1);
+        String binaryStr2 = solutionToBinaryString(solution2);
+
+        int hammingDistance = 0;
+        for (int k = 0; k < stringLength; k++) {
+            if (binaryStr1.charAt(k) != binaryStr2.charAt(k)) {
+                hammingDistance++;
+            }
+        }
+
+        return hammingDistance;
+    }
+
+    /**
+     * Convert a solution to binary string representation.
+     */
+    private String solutionToBinaryString(double[] solution) {
+        StringBuilder binaryString = new StringBuilder();
+
+        for (int d = 0; d < dimensions; d++) {
+            // Normalize the value to [0, 1] range
+            double normalizedValue = (solution[d] - lowerBound[d]) / (upperBound[d] - lowerBound[d]);
+
+            // Convert to integer in range [0, 2^bitsPerDimension - 1]
+            int maxValue = (1 << bitsPerDimension) - 1;
+            int intValue = (int) Math.round(normalizedValue * maxValue);
+
+            // Convert to binary string with fixed length
+            String binaryPart = Integer.toBinaryString(intValue);
+            while (binaryPart.length() < bitsPerDimension) {
+                binaryPart = "0" + binaryPart;
+            }
+
+            binaryString.append(binaryPart);
+        }
+
+        return binaryString.toString();
+    }
+
+    /**
+     * Reinitialize a firefly randomly.
+     */
+    private void reinitializeFirefly(int index) {
+        for (int d = 0; d < dimensions; d++) {
+            fireflies[index][d] = lowerBound[d] + Math.random() * (upperBound[d] - lowerBound[d]);
+            fireflies[index][d] = clamp(fireflies[index][d], d);
+        }
+        brightness[index] = function.evaluate(fireflies[index]);
+        updateBest(fireflies[index], brightness[index]);
     }
 
     /**
@@ -234,5 +362,34 @@ public class ExtendedFireflyAlgorithm {
      */
     public void setStepListener(StepListener listener) {
         this.stepListener = listener;
+    }
+
+    /**
+     * Set diversity threshold percentage.
+     */
+    public void setDiversityThresholdPercentage(double percentage) {
+        this.diversityThresholdPercentage = percentage;
+    }
+
+    /**
+     * Set bits per dimension for binary encoding.
+     */
+    public void setBitsPerDimension(int bits) {
+        this.bitsPerDimension = bits;
+        this.stringLength = dimensions * bits;
+    }
+
+    /**
+     * Get current diversity threshold percentage.
+     */
+    public double getDiversityThresholdPercentage() {
+        return diversityThresholdPercentage;
+    }
+
+    /**
+     * Get current bits per dimension.
+     */
+    public int getBitsPerDimension() {
+        return bitsPerDimension;
     }
 }
