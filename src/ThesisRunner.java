@@ -65,7 +65,6 @@ public class ThesisRunner {
                 generations
             );
 
-            // Per-iteration progress: log all, print only every 50th
             fa.setProgressListener((generation, bestX, reinitializedCount) -> {
                 double[][] Aiter = new double[Z][C];
                 int kk2 = 0;
@@ -95,11 +94,6 @@ public class ThesisRunner {
                 // Print Fitness Score to terminal every 50 iterations
                 if (generation % 50 == 0) {
                     System.out.printf(java.util.Locale.US, iterFmt, generation, fit);
-                }
-
-                // Optional: Log diversity control activity
-                if (reinitializedCount > 0) {
-                    System.out.println("Generation " + generation + ": " + reinitializedCount + " fireflies reinitialized");
                 }
             });
 
