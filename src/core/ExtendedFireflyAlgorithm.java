@@ -22,7 +22,7 @@ public class ExtendedFireflyAlgorithm {
     private int generations;  // Number of iterations
 
     // Hamming distance diversity control parameters
-    private double diversityThresholdPercentage; // Percentage for diversity threshold (c in the formula)
+    private double diversityConstant; // Percentage for diversity threshold (c in the formula)
     private int stringLength; // Length L for binary encoding (for Hamming distance)
     private int bitsPerDimension; // Number of bits per dimension for binary encoding
 
@@ -61,9 +61,7 @@ public class ExtendedFireflyAlgorithm {
             double beta0,
             double alpha0,
             double alphaFinal,
-            int generations,
-            double diversityThresholdPercentage,
-            int bitsPerDimension
+            int generations
     ) {
         // Validate muna if yung bound arrays have matching lengths
         if (lowerBound.length != upperBound.length) {
@@ -81,8 +79,8 @@ public class ExtendedFireflyAlgorithm {
         this.alpha0 = alpha0;
         this.alphaFinal = alphaFinal;
         this.generations = generations;
-        this.diversityThresholdPercentage = diversityThresholdPercentage;
-        this.bitsPerDimension = bitsPerDimension;
+        this.diversityConstant = 0.05;
+        this.bitsPerDimension = 8;
         this.stringLength = dimensions * bitsPerDimension; // Total length L
 
         this.lowerBound = Arrays.copyOf(lowerBound, lowerBound.length);
@@ -94,24 +92,6 @@ public class ExtendedFireflyAlgorithm {
         this.bestValue = Double.MAX_VALUE;
 
         initializePopulation(lowerBound, upperBound);
-    }
-
-    /**
-     * Constructor with default Hamming distance parameters for backward compatibility.
-     */
-    public ExtendedFireflyAlgorithm(
-            ObjectiveFunction function,
-            int numFireflies,
-            double[] lowerBound,
-            double[] upperBound,
-            double gamma,
-            double beta0,
-            double alpha0,
-            double alphaFinal,
-            int generations
-    ) {
-        this(function, numFireflies, lowerBound, upperBound, gamma, beta0, alpha0, alphaFinal,
-             generations, 0.1, 8); // Default: 10% threshold, 8 bits per dimension
     }
 
     /**
@@ -153,7 +133,7 @@ public class ExtendedFireflyAlgorithm {
             }
 
             // Apply diversity control using Hamming distance
-            int reinitializedCount = applyDiversityControl();
+            int reinitializedCount = applyDiversityControl(gen);
 
             // Random walk for the best firefly to avoid stagnation
             randomWalkBest();
@@ -172,8 +152,9 @@ public class ExtendedFireflyAlgorithm {
      * Apply diversity control using Hamming distance.
      * Returns the number of fireflies that were reinitialized.
      */
-    private int applyDiversityControl() {
-        double threshold = diversityThresholdPercentage * stringLength; // TH = c × L
+    private int applyDiversityControl(int generation) {
+        double c = diversityConstant * Math.exp(-0.001 * generation);
+        double threshold = c * stringLength; // TH = c × L
         int reinitializedCount = 0;
         boolean[] reinitialized = new boolean[numFireflies];
 
@@ -186,8 +167,8 @@ public class ExtendedFireflyAlgorithm {
                 double hammingDistance = calculateHammingDistance(fireflies[i], fireflies[j]);
 
                 if (hammingDistance < threshold) {
-                    // Fireflies are too similar, reinitialize the one with worse fitness
-                    int toReinitialize = (brightness[i] < brightness[j]) ? j : i;
+                    // Reinitialize one of the two fireflies randomly
+                    int toReinitialize = (Math.random() < 0.5) ? j : i;
 
                     if (!reinitialized[toReinitialize]) {
                         reinitializeFirefly(toReinitialize);
@@ -362,34 +343,5 @@ public class ExtendedFireflyAlgorithm {
      */
     public void setStepListener(StepListener listener) {
         this.stepListener = listener;
-    }
-
-    /**
-     * Set diversity threshold percentage.
-     */
-    public void setDiversityThresholdPercentage(double percentage) {
-        this.diversityThresholdPercentage = percentage;
-    }
-
-    /**
-     * Set bits per dimension for binary encoding.
-     */
-    public void setBitsPerDimension(int bits) {
-        this.bitsPerDimension = bits;
-        this.stringLength = dimensions * bits;
-    }
-
-    /**
-     * Get current diversity threshold percentage.
-     */
-    public double getDiversityThresholdPercentage() {
-        return diversityThresholdPercentage;
-    }
-
-    /**
-     * Get current bits per dimension.
-     */
-    public int getBitsPerDimension() {
-        return bitsPerDimension;
     }
 }
