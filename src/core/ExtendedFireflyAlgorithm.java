@@ -378,6 +378,7 @@ public class ExtendedFireflyAlgorithm {
     /**
      * Calculate attractiveness β(r) = β0 * exp(-γ * r^2).
      */
+    @SuppressWarnings("unused")
     private double calculateAttractiveness(int i, int j) {
         double distance = euclideanDistance(fireflies[i], fireflies[j]);    // Baseline FA attractiveness (Yang 2009):
         return beta0 * Math.exp(-gamma * distance * distance);              // Currently unused, but kept for reference/comparison.
