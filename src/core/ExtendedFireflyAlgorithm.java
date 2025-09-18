@@ -11,11 +11,12 @@ import java.util.Arrays;
 public class ExtendedFireflyAlgorithm {
 
     // Algorithm parameters
-    private double gamma;     // Light absorption coefficient
-    private double alpha;     // Randomization Parameter / Randomness step size
-    private double alpha0;    // Initial alpha
-    private double alphaFinal;// Final alpha
-    private double beta0;     // Base attractiveness at r=0
+    private double gamma;           // Light absorption coefficient
+    private double alpha;           // Randomization parameter / Randomness step size
+    private double alpha0;          // Initial alpha
+    private double alphaFinal;      // Final alpha
+    private double beta0;           // Base attractiveness at r=0
+    private double betaMin = 0.2;   // Minimum attractiveness floor
 
     private int numFireflies; // Population size
     private int dimensions;   // Number of variables
@@ -257,9 +258,17 @@ public class ExtendedFireflyAlgorithm {
 
     /**
      * Move firefly i towards firefly j based on attractiveness.
+     *
+     * Extended Firefly Algorithm (EFA) modification:
+     * Uses attractiveness with a minimum floor to prevent β from vanishing,
+     * ensuring distant fireflies still influence each other.
      */
     private void moveFirefly(int i, int j) {
-        double beta = calculateAttractiveness(i, j);
+        double distance = euclideanDistance(fireflies[i], fireflies[j]);
+
+        // Extended FA: use attractiveness with floor
+        double beta = computeAttractivenessWithMin(distance, gamma, beta0, betaMin);
+
         for (int d = 0; d < dimensions; d++) {
             fireflies[i][d] = fireflies[i][d]
                             + beta * (fireflies[j][d] - fireflies[i][d])
@@ -334,24 +343,30 @@ public class ExtendedFireflyAlgorithm {
     }
 
     /**
-     * Compute attractiveness with a minimum floor between firefly i and j.
+     * Extended Firefly Algorithm (EFA) attractiveness function with a minimum floor.
      *
-     * We'll use this when updating positions to prevent attractiveness from vanishing;
-     * it replaces the usual beta0 * exp(-gamma * r^2) form.
+     * In the baseline Firefly Algorithm (Yang, 2009), the attractiveness is defined as:
+     *     β(r) = β0 * exp(-γ * r^2)
+     * which decays exponentially with distance r.
      *
-     * This method should not mutate state; it just returns the scalar beta(r_ij).
+     * However, for large r, this value can approach zero, meaning distant fireflies
+     * stop influencing each other. To prevent this "vanishing attractiveness" issue,
+     * we enforce a minimum attractiveness floor βmin:
+     *     β(r) = max(β0 * exp(-γ * r^2), βmin)
      *
-     * @param r distance between i and j (non-negative)
-     * @param gamma light absorption coefficient
-     * @param beta0 base attractiveness at r = 0 (typically 1.0)
+     * This ensures that even at large distances, fireflies maintain at least some
+     * influence on one another, preserving exploration in the search space.
+     *
+     * @param r       distance between fireflies i and j (non-negative)
+     * @param gamma   light absorption coefficient (γ)
+     * @param beta0   base attractiveness at r = 0 (β0)
      * @param betaMin minimum attractiveness floor (e.g., 0.2)
-     * @return the attractiveness value beta(r) with minimum floor applied
+     * @return        attractiveness value β(r) with floor applied
      */
-    public double computeAttractivenessWithMin(double r, double gamma, double beta0, double betaMin) {
-        // TODO: Implement the Attractiveness with minimum attractiveness here.
 
-        // Placeholder returns NaN to make unimplemented usage, change it when done.
-        return Double.NaN;
+    public double computeAttractivenessWithMin(double r, double gamma, double beta0, double betaMin) {
+        double beta = beta0 * Math.exp(-gamma * r * r); // Baseline FA formula
+        return Math.max(beta, betaMin); // Enforce minimum floor for EFA
     }
 
     private double clamp(double v, int d) {
@@ -364,8 +379,8 @@ public class ExtendedFireflyAlgorithm {
      * Calculate attractiveness β(r) = β0 * exp(-γ * r^2).
      */
     private double calculateAttractiveness(int i, int j) {
-        double distance = euclideanDistance(fireflies[i], fireflies[j]);
-        return beta0 * Math.exp(-gamma * distance * distance);
+        double distance = euclideanDistance(fireflies[i], fireflies[j]);    // Baseline FA attractiveness (Yang 2009):
+        return beta0 * Math.exp(-gamma * distance * distance);              // Currently unused, but kept for reference/comparison.
     }
 
     /**
