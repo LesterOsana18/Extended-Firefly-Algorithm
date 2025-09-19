@@ -28,7 +28,7 @@ public class ExtendedFireflyAlgorithm {
     private double bestValue;
 
     private ObjectiveFunction function;
-    private DataLoader.Data data;
+    private DataLoader.Data data; // For Objective Function Filtering
 
     private double[] lowerBound;
     private double[] upperBound;
@@ -50,7 +50,7 @@ public class ExtendedFireflyAlgorithm {
      */
     public ExtendedFireflyAlgorithm(
             ObjectiveFunction function,
-            DataLoader.Data data,
+            DataLoader.Data data, // For Objective Function Filtering
             int numFireflies,
             double[] lowerBound,
             double[] upperBound,
@@ -123,6 +123,7 @@ public class ExtendedFireflyAlgorithm {
                 //Change this value to NEGATIVE_INFINITY when objective function is changed for maximization.
                 brightness[i] = Double.POSITIVE_INFINITY;
             }
+            // --- THE OBJECTIVE FUNCTION FILTERING ---
 
                 updateBest(fireflies[i], brightness[i]);
 
