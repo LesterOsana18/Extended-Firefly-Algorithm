@@ -301,10 +301,6 @@ public class ExtendedFireflyAlgorithm {
         updateBest(candidate, value);
     }
 
-    // ---------------------------------------------------------------------
-    // TODO: Dynamic Self-Adaptive Adjustments
-    // ---------------------------------------------------------------------
-
     /**
      * Compute the self-adaptive inertia weight for the current iteration.
      *
@@ -365,6 +361,8 @@ public class ExtendedFireflyAlgorithm {
      *
      * This method should not mutate state; it just returns the scalar c for iteration t.
      *
+     * It starts larger and shrinks as t grows, which means big exploratory moves early and small fine-tuning moves later.
+     *
      * @param t current iteration (1-based recommended)
      * @param T maximum number of iterations (generations)
      * @param theta decay rate per dimension (e.g., 0.9)
@@ -372,10 +370,34 @@ public class ExtendedFireflyAlgorithm {
      * @return the dynamic step-size factor c for iteration t
      */
     public double computeDynamicStepFactor(int t, int T, double theta, int D) {
-        // TODO: Implement the Dynamic Step Factor Here.
 
-        // Placeholder returns NaN to make unimplemented usage, change it when done.
-        return Double.NaN;
+        // Quick safety check for invalid numbers.
+        if (Double.isNaN(theta)) {
+            return Double.NaN;
+        }
+
+        // - T must be at least 1.
+        int Tmax = Math.max(1, T);
+
+        // - t is clamped into [1, T].
+        int tt   = Math.min(Math.max(1, t), Tmax);
+
+        // - D (problem dimension) must not be negative.
+        int dim  = Math.max(0, D);
+
+        // "th" or theta controls how strongly the dimension D reduces the step size.
+        double th = Math.max(0.0, Math.min(1.0, theta));
+
+        // Compute c using the formula: c = theta^D * T * e^{ -t / T }
+        double scaleDim = Math.pow(th, dim); // theta^D: if D is large and theta<1, this shrinks c.
+        double decay    = Math.exp(-(double) tt / (double) Tmax); // e^{-t/T}: exponential decay from ~1 (early) to ~e^{-1} (at t=T).
+        double c        = scaleDim * (double) Tmax * decay; // combined result to compute c
+
+        // if the result is invalid or negative, return 0.
+        if (!Double.isFinite(c) || c < 0) {
+            c = 0.0;
+        }
+        return c;
     }
 
     /**
