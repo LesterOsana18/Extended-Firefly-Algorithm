@@ -310,6 +310,9 @@ public class ExtendedFireflyAlgorithm {
      *
      * This method should not mutate state; it just returns the scalar w_t.
      *
+     * Think of this as a "knob" that starts near w1 and slowly moves toward w2 as the algorithm runs from iteration 1 to T.
+     * The parameter b controls how quickly it slides from w1 to w2.
+     *
      * @param t current iteration (1-based recommended)
      * @param T maximum number of iterations (generations)
      * @param w1 initial inertia weight (e.g., 0.9)
@@ -318,10 +321,43 @@ public class ExtendedFireflyAlgorithm {
      * @return the inertia weight w_t for iteration t
      */
     public double computeSelfAdaptiveInertiaWeight(int t, int T, double w1, double w2, double b) {
-        // TODO: Implement the Self-Adaptive Inertia Weight Here.
 
-        // Placeholder returns NaN to make unimplemented usage, change it when done.
-        return Double.NaN;
+        // If any inputs are not real numbers, we cannot compute a sensible value, so return NaN.
+        if (Double.isNaN(w1) || Double.isNaN(w2) || Double.isNaN(b)) {
+            return Double.NaN;
+        }
+
+        // Keep iteration values in a safe range.
+        // - We force T to be at least 1 so we can use it in divisions/logs.
+        // - We clamp t into [1, T] so "current iteration" is always valid.
+        int Tmax = Math.max(1, T);
+        int tt   = Math.min(Math.max(1, t), Tmax);
+
+        // Compute the progress term log_T(t) = ln(t)/ln(T), which smoothly
+        // - scales from 0 (when t=1) to 1 (when t=T). If T<=1, ln(T) is not
+        // - useful, so we use a simple linear progress instead.
+        double logDen = Math.log(Tmax);
+        double progress;
+        if (logDen > 0.0) {
+            progress = Math.log(tt) / logDen; // result in [0, 1]
+        } else {
+            // Fallback: linear progress. When T==1, define progress=1 at t=1.
+            progress = (Tmax == 1) ? 1.0 : (double) (tt - 1) / (double) (Tmax - 1);
+        }
+
+        // Apply the formula: w_t = w1 - b * (w1 - w2) * progress
+        // - When t=1, progress≈0 so w_t≈w1 (more exploration).
+        // - When t=T, progress≈1 so w_t≈w1 - b*(w1-w2).
+        // - If b=1, this becomes w2.
+        double wt = w1 - b * (w1 - w2) * progress;
+
+        // Keep the result between w1 and w2 so it never overshoots (for ex., when b>1).
+        double lo = Math.min(w1, w2);
+        double hi = Math.max(w1, w2);
+        if (wt < lo) wt = lo;
+        if (wt > hi) wt = hi;
+
+        return wt;
     }
 
     /**
