@@ -16,7 +16,7 @@ public class ExtendedFireflyAlgorithm {
     private double alpha0;          // Initial alpha
     private double alphaFinal;      // Final alpha
     private double beta0;           // Base attractiveness at r=0
-    private double betaMin = 0.2;   // Minimum attractiveness floor
+    private double betaMin;         // Minimum attractiveness floor
 
     private int numFireflies; // Population size
     private int dimensions;   // Number of variables
@@ -62,6 +62,7 @@ public class ExtendedFireflyAlgorithm {
             double[] upperBound,
             double gamma,
             double beta0,
+            double betaMin,
             double alpha0,
             double alphaFinal,
             int generations
@@ -80,6 +81,7 @@ public class ExtendedFireflyAlgorithm {
         this.dimensions = lowerBound.length;
         this.gamma = gamma;
         this.beta0 = beta0;
+        this.betaMin = betaMin;
         this.alpha0 = alpha0;
         this.alphaFinal = alphaFinal;
         this.generations = generations;
