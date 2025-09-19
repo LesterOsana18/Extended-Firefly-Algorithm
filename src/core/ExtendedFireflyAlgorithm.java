@@ -79,7 +79,7 @@ public class ExtendedFireflyAlgorithm {
         this.alpha0 = alpha0;
         this.alphaFinal = alphaFinal;
         this.generations = generations;
-        this.diversityConstant = 0.05;
+        this.diversityConstant = 0.5;
         this.bitsPerDimension = 8;
         this.stringLength = dimensions * bitsPerDimension; // Total length L
 
