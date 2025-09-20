@@ -66,8 +66,12 @@ public class ThesisRunner {
                 generations
             );
 
-            // Per-iteration progress: log all, print only every 50th
-            fa.setProgressListener((generation, bestX) -> {
+            final StringBuilder reinitLog = new StringBuilder();
+            reinitLog.append("=== Reinitialization Log ===\n");
+            reinitLog.append("Iter | Reinitialized Fireflies\n");
+            reinitLog.append("-----+------------------------\n");
+
+            fa.setProgressListener((generation, bestX, reinitializedCount) -> {
                 double[][] Aiter = new double[Z][C];
                 int kk2 = 0;
                 for (int i = 0; i < Z; i++) {
@@ -97,6 +101,23 @@ public class ThesisRunner {
                 if (generation % 50 == 0) {
                     System.out.printf(java.util.Locale.US, iterFmt, generation, fit);
                 }
+
+                // Optional: Count the number of times the firefly algorithm was reinitialized per iteration
+                if (reinitializedCount > 0) {
+                String logLine = String.format(
+                    java.util.Locale.US,
+                    "%4d | %d%n",
+                    generation,
+                    reinitializedCount
+                );
+
+                    // Append to reinit log buffer
+                    reinitLog.append(logLine);
+
+                    // Optional
+                    // System.out.printf("Iter %d | Reinitialized %d fireflies%n", generation, reinitializedCount);
+                }
+
             });
 
             fa.optimize();
@@ -121,6 +142,7 @@ public class ThesisRunner {
             java.nio.file.Path flowsPath = java.nio.file.Path.of("out", "flows.csv");
             java.nio.file.Path allocsPath = java.nio.file.Path.of("out", "allocations.csv");
             java.nio.file.Path logPath = java.nio.file.Path.of("out", "iterations.log");
+            java.nio.file.Path reinitLogPath = java.nio.file.Path.of("out", "reinitialization.txt");
 
             var flow = (data.lat != null && data.lon != null) ?
                 FlowAllocator.allocate(A, currentPerClass, data.lat, data.lon) :
@@ -146,11 +168,23 @@ public class ThesisRunner {
                 System.err.println("Failed to write iteration log: " + logEx.getMessage());
             }
 
+            try {
+                java.nio.file.Files.createDirectories(reinitLogPath.getParent());
+                java.nio.file.Files.writeString(
+                    reinitLogPath,
+                    reinitLog.toString(),
+                    java.nio.charset.StandardCharsets.UTF_8
+                );
+            } catch (Exception logEx) {
+                System.err.println("Failed to write reinitialization log: " + logEx.getMessage());
+            }
+
             // Output Piles Section
             System.out.println(banner("Output Files"));
             System.out.println("Wrote allocations CSV to: " + allocsPath.toString());
             System.out.println("Wrote flows CSV to: " + flowsPath.toString());
             System.out.println("Wrote iteration log to: " + logPath.toString());
+            System.out.println("Wrote reinitialization log to: " + reinitLogPath.toString());
             System.out.println(line());
             System.out.println();
 
