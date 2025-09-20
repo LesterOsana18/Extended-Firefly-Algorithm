@@ -159,6 +159,9 @@ public class ThesisRunner {
             java.nio.file.Path flowsPath = java.nio.file.Path.of("out", "flows.csv");
             java.nio.file.Path allocsPath = java.nio.file.Path.of("out", "allocations.csv");
             java.nio.file.Path logPath = java.nio.file.Path.of("out", "iterations.log");
+            // Added after rebase: paths for metrics and reinitialization logs
+            java.nio.file.Path metricsPath = java.nio.file.Path.of("out", "adaptive_metrics.csv");
+            java.nio.file.Path reinitLogPath = java.nio.file.Path.of("out", "reinit.log");
 
             var flow = (data.lat != null && data.lon != null) ?
                 FlowAllocator.allocate(A, currentPerClass, data.lat, data.lon) :
