@@ -10,6 +10,18 @@
       "vmArgs": "-XX:+ShowCodeDetailsInExceptionMessages",
       "classPaths": ["${workspaceFolder}\\bin"],
       "modulePaths": []
+    },
+    {
+      "type": "java",
+      "name": "Run ThesisRunner",
+      "request": "launch",
+      "mainClass": "ThesisRunner",
+      "cwd": "${workspaceFolder}",
+      "vmArgs": "-XX:+ShowCodeDetailsInExceptionMessages",
+      "classPaths": ["${workspaceFolder}\\bin"],
+      "modulePaths": [],
+      "preLaunchTask": "build-java",
+      "console": "integratedTerminal"
     }
   ]
 }
