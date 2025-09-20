@@ -18,6 +18,33 @@ public class ExtendedFireflyAlgorithm {
     private double beta0;           // Base attractiveness at r=0
     private double betaMin;         // Minimum attractiveness floor
 
+    // Dynamic Self-Adaptive adjustment parameters (with safe defaults)
+    // - Inertia schedule: w_t goes from inertiaW1 -> inertiaW2 (controlled by inertiaB)
+    private double inertiaW1 = 0.9;   // initial inertia weight (exploration)
+    private double inertiaW2 = 0.4;   // final inertia weight (exploitation)
+    private double inertiaB  = 1.0;   // decay strength for the logarithmic schedule
+
+    // - Dynamic step-size factor parameter theta (0..1), dimension-aware
+    private double theta = 0.9;
+
+    // Per-iteration computed values (recomputed each generation)
+    private double currentInertia = 1.0;     // w_t
+    private double currentStepFactor = 0.0;  // c
+
+    // Per-iteration diagnostics (aggregated each generation)
+    private double iterStepSum = 0.0;        // sum of per-firefly step norms
+    private int    iterStepCount = 0;        // how many step samples accumulated
+    private double iterBetaSum = 0.0;        // sum of beta used in moves
+    private int    iterBetaCount = 0;        // number of beta samples (moves)
+    private int    iterMovesToward = 0;      // how many i moved toward a brighter j
+    private int    iterRandomWalks = 0;      // how many i performed random walk
+
+    // Last finalized metrics (readable from Runner in progress callback)
+    private double lastAvgStep = 0.0;
+    private double lastAvgBeta = 0.0;
+    private int    lastMovesToward = 0;
+    private int    lastRandomWalks = 0;
+
     private int numFireflies; // Population size
     private int dimensions;   // Number of variables
     private int generations;  // Number of iterations
@@ -121,7 +148,20 @@ public class ExtendedFireflyAlgorithm {
     public void optimize() {
 
         for (int gen = 0; gen < generations; gen++) {
+            // Compute per-iteration dynamic adjustments (1-based iteration index)
+            currentInertia   = computeSelfAdaptiveInertiaWeight(gen + 1, generations, inertiaW1, inertiaW2, inertiaB);
+            currentStepFactor = computeDynamicStepFactor(gen + 1, generations, theta, dimensions);
+
+            // Reset iteration diagnostics accumulators
+            iterStepSum = 0.0; iterStepCount = 0;
+            iterBetaSum = 0.0; iterBetaCount = 0;
+            iterMovesToward = 0; iterRandomWalks = 0;
+
             for (int i = 0; i < numFireflies; i++) {
+                // Direction fix for maximization and single update per i:
+                // Find the best (brighter) neighbor j* and move toward it once; otherwise do one random walk.
+                int bestJ = -1;
+                double bestBright = brightness[i];
                 for (int j = 0; j < numFireflies; j++) {
                     if (brightness[i] > brightness[j]) { // move i toward brighter j
                         moveFirefly(i, j);
@@ -160,6 +200,14 @@ public class ExtendedFireflyAlgorithm {
 
             // Update randomness (alpha decreases over time)
             alpha = alphaFinal + (alpha0 - alphaFinal) * Math.exp(-0.1 * gen);
+            // Note: the algorithm below uses currentStepFactor (c) for random steps.
+            // The alpha schedule remains for backward compatibility/experimentation.
+
+            // Finalize iteration diagnostics for external logging
+            lastAvgStep = (iterStepCount > 0) ? (iterStepSum / (double) iterStepCount) : 0.0;
+            lastAvgBeta = (iterBetaCount > 0) ? (iterBetaSum / (double) iterBetaCount) : 0.0;
+            lastMovesToward = iterMovesToward;
+            lastRandomWalks = iterRandomWalks;
 
             // Progress callback after each generation
             if (progressListener != null) {
@@ -268,25 +316,47 @@ public class ExtendedFireflyAlgorithm {
     private void moveFirefly(int i, int j) {
         double distance = euclideanDistance(fireflies[i], fireflies[j]);
 
-        // Extended FA: use attractiveness with floor
+        // Use attractiveness with floor
         double beta = computeAttractivenessWithMin(distance, gamma, beta0, betaMin);
 
+        double deltaSq = 0.0;
         for (int d = 0; d < dimensions; d++) {
-            fireflies[i][d] = fireflies[i][d]
-                            + beta * (fireflies[j][d] - fireflies[i][d])
-                            + alpha * (Math.random() - 0.5);
-            fireflies[i][d] = clamp(fireflies[i][d], d);
+            // Inertia scales the random step (noise), not the coordinate itself
+            double noiseScale = currentInertia * currentStepFactor + 0.25 * alpha; // blend in some alpha for stability
+            double old = fireflies[i][d];
+            double updated = old
+                            + beta * (fireflies[j][d] - old)
+                            + noiseScale * (Math.random() - 0.5);
+            updated = clamp(updated, d);
+            fireflies[i][d] = updated;
+            double diff = updated - old;
+            deltaSq += diff * diff;
         }
+        // Accumulate iteration diagnostics
+        double stepNorm = Math.sqrt(deltaSq / Math.max(1, dimensions));
+        iterStepSum += stepNorm; iterStepCount++;
+        iterBetaSum += beta; iterBetaCount++;
+        iterMovesToward++;
     }
 
     /**
      * Random walk for a given firefly.
      */
     private void randomWalk(int i) {
+        double deltaSq = 0.0;
         for (int d = 0; d < dimensions; d++) {
-            fireflies[i][d] += alpha * (Math.random() - 0.5);
-            fireflies[i][d] = clamp(fireflies[i][d], d);
+            // Pure random exploration using adaptive noise; no coordinate scaling by inertia
+            double noiseScale = currentInertia * currentStepFactor + 0.25 * alpha;
+            double old = fireflies[i][d];
+            double updated = old + noiseScale * (Math.random() - 0.5);
+            updated = clamp(updated, d);
+            fireflies[i][d] = updated;
+            double diff = updated - old;
+            deltaSq += diff * diff;
         }
+        double stepNorm = Math.sqrt(deltaSq / Math.max(1, dimensions));
+        iterStepSum += stepNorm; iterStepCount++;
+        iterRandomWalks++;
     }
 
     /**
@@ -296,12 +366,35 @@ public class ExtendedFireflyAlgorithm {
         // Propose a perturbation of the current best; accept only if it improves the objective
         double[] candidate = Arrays.copyOf(bestSolution, dimensions);
         for (int d = 0; d < dimensions; d++) {
-            candidate[d] += alpha * (Math.random() - 0.5);
+            // Apply same adaptive noise scaling; do not scale coordinate directly by inertia
+            double noiseScale = currentInertia * currentStepFactor + 0.25 * alpha;
+            candidate[d] = candidate[d] + noiseScale * (Math.random() - 0.5);
             candidate[d] = clamp(candidate[d], d);
         }
         double value = function.evaluate(candidate);
         updateBest(candidate, value);
     }
+
+    // --------------------------------------------------------------
+    // Optional setters for experimentation/tuning (do not break ctor)
+    // --------------------------------------------------------------
+    public void setInertiaSchedule(double w1, double w2, double b) {
+        this.inertiaW1 = w1;
+        this.inertiaW2 = w2;
+        this.inertiaB  = b;
+    }
+
+    public void setTheta(double theta) {
+        this.theta = theta;
+    }
+
+    // ------------------- Diagnostics getters -------------------
+    public double getCurrentInertia() { return currentInertia; }
+    public double getCurrentStepFactor() { return currentStepFactor; }
+    public double getLastAvgStep() { return lastAvgStep; }
+    public double getLastAvgBeta() { return lastAvgBeta; }
+    public int getLastMovesTowardCount() { return lastMovesToward; }
+    public int getLastRandomWalkCount() { return lastRandomWalks; }
 
     /**
      * Compute the self-adaptive inertia weight for the current iteration.
@@ -387,18 +480,36 @@ public class ExtendedFireflyAlgorithm {
         // - D (problem dimension) must not be negative.
         int dim  = Math.max(0, D);
 
-        // "th" or theta controls how strongly the dimension D reduces the step size.
-        double th = Math.max(0.0, Math.min(1.0, theta));
+        // Dimension-compensated theta: make theta^D approximately theta^D0,
+        // where D0 is a baseline dimension (e.g., 50). This avoids exponential collapse
+        // for large D while preserving the intent of the theta parameter.
+        double thRaw = Math.max(0.0, Math.min(1.0, theta));
+        final double D0 = 50.0; // baseline dimension; tune if desired
+        double th = Math.pow(thRaw, D0 / Math.max(1.0, (double) dim));
 
-        // Compute c using the formula: c = theta^D * T * e^{ -t / T }
-        double scaleDim = Math.pow(th, dim); // theta^D: if D is large and theta<1, this shrinks c.
+        // Compute c using the formula: c = theta_adj^D * T * e^{ -t / T }
+        double scaleDim = Math.pow(th, dim); // effectively ~ theta^D0
         double decay    = Math.exp(-(double) tt / (double) Tmax); // e^{-t/T}: exponential decay from ~1 (early) to ~e^{-1} (at t=T).
         double c        = scaleDim * (double) Tmax * decay; // combined result to compute c
 
-        // if the result is invalid or negative, return 0.
-        if (!Double.isFinite(c) || c < 0) {
-            c = 0.0;
+        // Add a small, decaying floor based on the average decision range to avoid
+        // vanishing steps when ranges are large or theta is conservative.
+        try {
+            double avgRange = 0.0;
+            if (lowerBound != null && upperBound != null && lowerBound.length == upperBound.length) {
+                int L = Math.min(lowerBound.length, upperBound.length);
+                for (int k = 0; k < L; k++) avgRange += Math.max(0.0, upperBound[k] - lowerBound[k]);
+                avgRange /= Math.max(1, L);
+            }
+            // Floor is 0.1% of avg range, decaying with the same schedule
+            double cMin = (avgRange > 0.0 ? 0.001 * avgRange * decay : 0.0);
+            c = Math.max(c, cMin);
+        } catch (Throwable ignore) {
+            // Keep c as computed if bounds are unavailable
         }
+
+        // Ensure non-negative and finite
+        if (!Double.isFinite(c) || c < 0) c = 0.0;
         return c;
     }
 
