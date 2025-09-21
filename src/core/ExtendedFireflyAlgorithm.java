@@ -1,5 +1,22 @@
-// The New Firefly Algorithm implementation based on the original source code with refactoring
-// plus changes on the attracivesness function and random walk of the best firefly
+/**
+ * Extended Firefly Algorithm (EFA) implementation.
+ *
+ * Based on the original Firefly Algorithm (Xin-She Yang, 2008),
+ * with the following major modifications:
+ *
+ * 1. Objective Function Filtering – ensures candidate solutions
+ *    satisfy domain-specific constraints before being evaluated.
+ *
+ * 2. Diversity Control via Hamming Distance – detects and
+ *    reinitializes overly similar fireflies to maintain population diversity.
+ *
+ * 3. Dynamic Self-Adaptive Adjustments – uses adaptive inertia
+ *    weights and step-size factors to balance exploration and exploitation.
+ *
+ * Developed by Rendel Abainza, Wendel de Dios, Lester Osana, and John Paul Viado.
+ * Polytechnic University of the Philippines - Manila
+ * 2025
+ */
 
 package core;
 
@@ -19,12 +36,12 @@ public class ExtendedFireflyAlgorithm {
     private double betaMin;         // Minimum attractiveness floor
 
     // Dynamic Self-Adaptive adjustment parameters (with safe defaults)
-    // - Inertia schedule: w_t goes from inertiaW1 -> inertiaW2 (controlled by inertiaB)
+    // Inertia schedule: w_t goes from inertiaW1 -> inertiaW2 (controlled by inertiaB)
     private double inertiaW1 = 0.9;   // initial inertia weight (exploration)
     private double inertiaW2 = 0.4;   // final inertia weight (exploitation)
     private double inertiaB  = 1.0;   // decay strength for the logarithmic schedule
 
-    // - Dynamic step-size factor parameter theta (0..1), dimension-aware
+    // Dynamic step-size factor parameter theta (0..1), dimension-aware
     private double theta = 0.9;
 
     // Per-iteration computed values (recomputed each generation)
@@ -94,7 +111,7 @@ public class ExtendedFireflyAlgorithm {
             double alphaFinal,
             int generations
     ) {
-        // Validate muna if yung bound arrays have matching lengths
+        // Validate that the lower and upper bound arrays have matching lengths
         if (lowerBound.length != upperBound.length) {
             throw new IllegalArgumentException(
                 "Lower bound array length (" + lowerBound.length +
@@ -179,7 +196,7 @@ public class ExtendedFireflyAlgorithm {
                 brightness[i] = function.evaluate(fireflies[i]);
             } else {
                 // If it's infeasible, "discard" it by giving it the worst possible score.
-                //Change this value to NEGATIVE_INFINITY when objective function is changed for maximization.
+                // Change this value to NEGATIVE_INFINITY when objective function is changed for maximization.
                 brightness[i] = Double.POSITIVE_INFINITY;
             }
             // --- THE OBJECTIVE FUNCTION FILTERING ---
