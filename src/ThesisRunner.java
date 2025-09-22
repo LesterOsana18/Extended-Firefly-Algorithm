@@ -54,7 +54,7 @@ public class ThesisRunner {
 
             // Buffer for adaptive metrics (CSV)
             final StringBuilder metricsCsv = new StringBuilder();
-            metricsCsv.append("generation,w_t,c,avg_step,avg_beta,moves_toward,random_walks\n");
+            metricsCsv.append("generation,w_t,c,avg_step,avg_beta,floored_beta_rate,moves_toward,random_walks\n");
 
             //Firefly Algorithm Parameters
             ExtendedFireflyAlgorithm fa = new ExtendedFireflyAlgorithm(
@@ -70,6 +70,9 @@ public class ThesisRunner {
                 0.05,
                 generations
             );
+
+            // Tune gamma on the normalized scale: target beta(r0)=tau*beta0 at r0=1.0
+            fa.tuneGammaByInfluenceRadius(1.0, 0.6);
 
             final StringBuilder reinitLog = new StringBuilder();
             reinitLog.append("=== Reinitialization Log ===\n");
@@ -126,12 +129,13 @@ public class ThesisRunner {
 
                 // Append adaptive metrics row (CSV)
                 metricsCsv.append(String.format(java.util.Locale.US,
-                    "%d,%.8f,%.12e,%.8f,%.8f,%d,%d\n",
+                    "%d,%.8f,%.12e,%.8f,%.8f,%.6f,%d,%d\n",
                     generation,
                     fa.getCurrentInertia(),
                     fa.getCurrentStepFactor(),
                     fa.getLastAvgStep(),
                     fa.getLastAvgBeta(),
+                    fa.getLastFlooredBetaRate(),
                     fa.getLastMovesTowardCount(),
                     fa.getLastRandomWalkCount()
                 ));
@@ -162,6 +166,8 @@ public class ThesisRunner {
             // Added after rebase: paths for metrics and reinitialization logs
             java.nio.file.Path metricsPath = java.nio.file.Path.of("out", "adaptive_metrics.csv");
             java.nio.file.Path reinitLogPath = java.nio.file.Path.of("out", "reinit.log");
+            // Some runs may also produce a human-friendly reinitialization summary text file
+            java.nio.file.Path reinitTxtPath = java.nio.file.Path.of("out", "reinitialization.txt");
 
             var flow = (data.lat != null && data.lon != null) ?
                 FlowAllocator.allocate(A, currentPerClass, data.lat, data.lon) :
@@ -199,11 +205,17 @@ public class ThesisRunner {
                 System.err.println("Failed to write reinitialization log: " + logEx.getMessage());
             }
 
-            // Output Piles Section
+            // Output Files Section
             System.out.println(banner("Output Files"));
             System.out.println("Wrote allocations CSV to: " + allocsPath.toString());
             System.out.println("Wrote flows CSV to: " + flowsPath.toString());
             System.out.println("Wrote iteration log to: " + logPath.toString());
+            System.out.println("Wrote adaptive metrics CSV to: " + metricsPath.toString());
+            System.out.println("Wrote reinitialization log to: " + reinitLogPath.toString());
+            // Only print the human-readable summary if it exists (it may be generated elsewhere)
+            if (java.nio.file.Files.exists(reinitTxtPath)) {
+                System.out.println("Wrote reinitialization summary to: " + reinitTxtPath.toString());
+            }
             System.out.println(line());
             System.out.println();
 

@@ -1,47 +1,54 @@
-// The New Firefly Algorithm implementation based on the original source code with refactoring
-// plus changes on the attracivesness function and random walk of the best firefly
+/**
+ * Extended Firefly Algorithm (EFA).
+ *
+ * Additions over the baseline FA (Yang, 2008):
+ * - Objective filtering: discard infeasible candidates.
+ * - Diversity control: Hamming distance based reinitialization.
+ * - Dynamic self-adaptation: inertia (w_t) and step-size (c).
+ *
+ * Authors: Rendel Abainza, Wendel de Dios, Lester Osana, John Paul Viado (PUP Manila, 2025)
+ */
 
 package core;
 
 import java.util.Arrays;
 
-/**
- * Firefly Algorithm (Xin-She Yang, 2008) implementation in Java.
- */
+/** Core optimizer implementing the Extended Firefly Algorithm. */
 public class ExtendedFireflyAlgorithm {
 
-    // Algorithm parameters
-    private double gamma;           // Light absorption coefficient
-    private double alpha;           // Randomization parameter / Randomness step size
-    private double alpha0;          // Initial alpha
-    private double alphaFinal;      // Final alpha
-    private double beta0;           // Base attractiveness at r=0
-    private double betaMin;         // Minimum attractiveness floor
+    // Main algorithm parameters
+    private double gamma;      // Light absorption coefficient
+    private double alpha;      // Random step scale (decays from alpha0 to alphaFinal)
+    private double alpha0;     // Initial alpha
+    private double alphaFinal; // Final alpha
+    private double beta0;      // Attractiveness at r = 0
+    private double betaMin;    // Minimum attractiveness (floor)
 
-    // Dynamic Self-Adaptive adjustment parameters (with safe defaults)
-    // - Inertia schedule: w_t goes from inertiaW1 -> inertiaW2 (controlled by inertiaB)
-    private double inertiaW1 = 0.9;   // initial inertia weight (exploration)
-    private double inertiaW2 = 0.4;   // final inertia weight (exploitation)
-    private double inertiaB  = 1.0;   // decay strength for the logarithmic schedule
+    // Self-adaptation (defaults are safe to start with)
+    private double inertiaW1 = 0.9; // w_t starts here (more exploration)
+    private double inertiaW2 = 0.4; // w_t ends here (more exploitation)
+    private double inertiaB  = 1.0; // how fast w_t decays (log schedule)
 
-    // - Dynamic step-size factor parameter theta (0..1), dimension-aware
+    // Step-size factor base (0..1), adjusted by dimension
     private double theta = 0.9;
 
-    // Per-iteration computed values (recomputed each generation)
-    private double currentInertia = 1.0;     // w_t
-    private double currentStepFactor = 0.0;  // c
+    // Per-iteration values
+    private double currentInertia = 1.0;    // w_t
+    private double currentStepFactor = 0.0; // c
 
-    // Per-iteration diagnostics (aggregated each generation)
-    private double iterStepSum = 0.0;        // sum of per-firefly step norms
-    private int    iterStepCount = 0;        // how many step samples accumulated
-    private double iterBetaSum = 0.0;        // sum of beta used in moves
-    private int    iterBetaCount = 0;        // number of beta samples (moves)
-    private int    iterMovesToward = 0;      // how many i moved toward a brighter j
-    private int    iterRandomWalks = 0;      // how many i performed random walk
+    // Per-iteration diagnostics
+    private double iterStepSum = 0.0;
+    private int    iterStepCount = 0;
+    private double iterBetaSum = 0.0;
+    private int    iterBetaCount = 0;
+    private int    iterBetaFlooredCount = 0;
+    private int    iterMovesToward = 0;
+    private int    iterRandomWalks = 0;
 
-    // Last finalized metrics (readable from Runner in progress callback)
+    // Metrics exposed to the runner each generation
     private double lastAvgStep = 0.0;
     private double lastAvgBeta = 0.0;
+    private double lastFlooredBetaRate = 0.0; // share of beta at floor
     private int    lastMovesToward = 0;
     private int    lastRandomWalks = 0;
 
@@ -49,10 +56,10 @@ public class ExtendedFireflyAlgorithm {
     private int dimensions;   // Number of variables
     private int generations;  // Number of iterations
 
-    // Hamming distance diversity control parameters
-    private double diversityConstant; // Percentage for diversity threshold (c in the formula)
-    private int stringLength; // Length L for binary encoding (for Hamming distance)
-    private int bitsPerDimension; // Number of bits per dimension for binary encoding
+    // Hamming distance diversity control
+    private double diversityConstant; // c in TH = c * L
+    private int stringLength;         // L = dimensions * bitsPerDimension
+    private int bitsPerDimension;     // bits to encode each dimension
 
     // Firefly states
     private double[][] fireflies; // Positions of fireflies
@@ -61,26 +68,24 @@ public class ExtendedFireflyAlgorithm {
     private double bestValue;
 
     private ObjectiveFunction function;
-    private DataLoader.Data data; // For Objective Function Filtering
+    private DataLoader.Data data; // For objective filtering
 
     private double[] lowerBound;
     private double[] upperBound;
 
-    // Optional per-iteration progress reporting
+    // Optional per-iteration progress callback
     public interface ProgressListener {
         void onIteration(int generation, double[] bestSolution, int reinitializedCount);
     }
     private ProgressListener progressListener;
 
-    // Optional per-firefly step reporting (called many times)
+    // Optional per-firefly step callback (called often)
     public interface StepListener {
         void onStep(double[] bestSolution);
     }
     private StepListener stepListener;
 
-    /**
-     * Constructor to initialize the Firefly Algorithm with Hamming Distance diversity control.
-     */
+    /** Create an EFA instance. */
     public ExtendedFireflyAlgorithm(
             ObjectiveFunction function,
             DataLoader.Data data, // For Objective Function Filtering
@@ -94,7 +99,7 @@ public class ExtendedFireflyAlgorithm {
             double alphaFinal,
             int generations
     ) {
-        // Validate muna if yung bound arrays have matching lengths
+        // Validate bounds length
         if (lowerBound.length != upperBound.length) {
             throw new IllegalArgumentException(
                 "Lower bound array length (" + lowerBound.length +
@@ -114,7 +119,7 @@ public class ExtendedFireflyAlgorithm {
         this.generations = generations;
         this.diversityConstant = 0.5;
         this.bitsPerDimension = 8;
-        this.stringLength = dimensions * bitsPerDimension; // Total length L
+        this.stringLength = dimensions * bitsPerDimension;
 
         this.lowerBound = Arrays.copyOf(lowerBound, lowerBound.length);
         this.upperBound = Arrays.copyOf(upperBound, upperBound.length);
@@ -127,9 +132,7 @@ public class ExtendedFireflyAlgorithm {
         initializePopulation(lowerBound, upperBound);
     }
 
-    /**
-     * Initialize population randomly within given bounds.
-     */
+    /** Initialize population uniformly within bounds and evaluate. */
     private void initializePopulation(double[] lowerBound, double[] upperBound) {
         for (int i = 0; i < numFireflies; i++) {
             for (int d = 0; d < dimensions; d++) {
@@ -142,26 +145,22 @@ public class ExtendedFireflyAlgorithm {
         alpha = alpha0;
     }
 
-    /**
-     * Run the Firefly Algorithm optimization with diversity control.
-     */
+    /** Run optimization for the configured number of generations. */
     public void optimize() {
 
         for (int gen = 0; gen < generations; gen++) {
-            // Compute per-iteration dynamic adjustments (1-based iteration index)
+            // 1) Self-adaptive schedules (1-based iteration index)
             currentInertia   = computeSelfAdaptiveInertiaWeight(gen + 1, generations, inertiaW1, inertiaW2, inertiaB);
             currentStepFactor = computeDynamicStepFactor(gen + 1, generations, theta, dimensions);
 
-            // Reset iteration diagnostics accumulators
+            // 2) Reset diagnostics
             iterStepSum = 0.0; iterStepCount = 0;
             iterBetaSum = 0.0; iterBetaCount = 0;
+            iterBetaFlooredCount = 0;
             iterMovesToward = 0; iterRandomWalks = 0;
 
             for (int i = 0; i < numFireflies; i++) {
-                // Direction fix for maximization and single update per i:
-                // Find the best (brighter) neighbor j* and move toward it once; otherwise do one random walk.
-                int bestJ = -1;
-                double bestBright = brightness[i];
+                // 3) Update firefly i versus all j (move toward brighter, else random walk)
                 for (int j = 0; j < numFireflies; j++) {
                     if (brightness[i] > brightness[j]) { // move i toward brighter j
                         moveFirefly(i, j);
@@ -170,56 +169,41 @@ public class ExtendedFireflyAlgorithm {
                     }
                 }
 
-            // --- THE OBJECTIVE FUNCTION FILTERING ---
-            // Check if the new position of firefly 'i' is feasible.
-            boolean feasible = DomainConstraintEvaluator.isFeasible(fireflies[i], this.data, dimensions / data.C, data.C);//parameters: solution vector, base data, zone, personnel class
-
-            if (feasible) {
-                // If it's feasible, evaluate its fitness as normal.
-                brightness[i] = function.evaluate(fireflies[i]);
-            } else {
-                // If it's infeasible, "discard" it by giving it the worst possible score.
-                //Change this value to NEGATIVE_INFINITY when objective function is changed for maximization.
-                brightness[i] = Double.POSITIVE_INFINITY;
-            }
-            // --- THE OBJECTIVE FUNCTION FILTERING ---
+                // 4) Objective filtering (minimization contract): infeasible -> +INF
+                boolean feasible = DomainConstraintEvaluator.isFeasible(
+                        fireflies[i], this.data, dimensions / data.C, data.C);
+                brightness[i] = feasible ? function.evaluate(fireflies[i]) : Double.POSITIVE_INFINITY;
 
                 updateBest(fireflies[i], brightness[i]);
 
-                // High-frequency callback after updating each firefly i
+                // Optional callback after each i
                 if (stepListener != null) {
                     stepListener.onStep(Arrays.copyOf(bestSolution, dimensions));
                 }
             }
 
-            // Apply diversity control using Hamming distance
+            // 5) Diversity control (Hamming-based reinit) and best random walk
             int reinitializedCount = applyDiversityControl(gen);
-
-            // Random walk for the best firefly to avoid stagnation
             randomWalkBest();
 
-            // Update randomness (alpha decreases over time)
+            // 6) Decay alpha (legacy randomness schedule; noise uses c)
             alpha = alphaFinal + (alpha0 - alphaFinal) * Math.exp(-0.1 * gen);
-            // Note: the algorithm below uses currentStepFactor (c) for random steps.
-            // The alpha schedule remains for backward compatibility/experimentation.
 
-            // Finalize iteration diagnostics for external logging
+            // 7) Finalize diagnostics
             lastAvgStep = (iterStepCount > 0) ? (iterStepSum / (double) iterStepCount) : 0.0;
             lastAvgBeta = (iterBetaCount > 0) ? (iterBetaSum / (double) iterBetaCount) : 0.0;
+            lastFlooredBetaRate = (iterBetaCount > 0) ? ((double) iterBetaFlooredCount / (double) iterBetaCount) : 0.0;
             lastMovesToward = iterMovesToward;
             lastRandomWalks = iterRandomWalks;
 
-            // Progress callback after each generation
+            // 8) Progress callback per generation
             if (progressListener != null) {
                 progressListener.onIteration(gen + 1, Arrays.copyOf(bestSolution, dimensions), reinitializedCount);
             }
         }
     }
 
-    /**
-     * Apply diversity control using Hamming distance.
-     * Returns the number of fireflies that were reinitialized.
-     */
+    /** Diversity control using Hamming distance. Returns reinit count. */
     private int applyDiversityControl(int generation) {
         double c = diversityConstant * Math.exp(-0.001 * generation);
         double threshold = c * stringLength; // TH = c × L
@@ -235,7 +219,7 @@ public class ExtendedFireflyAlgorithm {
                 double hammingDistance = calculateHammingDistance(fireflies[i], fireflies[j]);
 
                 if (hammingDistance < threshold) {
-                    // Reinitialize one of the two fireflies randomly
+                    // Reinitialize one of the two fireflies
                     int toReinitialize = (Math.random() < 0.5) ? j : i;
 
                     if (!reinitialized[toReinitialize]) {
@@ -250,10 +234,7 @@ public class ExtendedFireflyAlgorithm {
         return reinitializedCount;
     }
 
-    /**
-     * Calculate Hamming distance between two fireflies' solutions.
-     * Uses binary encoding of the continuous values.
-     */
+    /** Hamming distance of two encoded solutions. */
     private double calculateHammingDistance(double[] solution1, double[] solution2) {
         String binaryStr1 = solutionToBinaryString(solution1);
         String binaryStr2 = solutionToBinaryString(solution2);
@@ -268,21 +249,19 @@ public class ExtendedFireflyAlgorithm {
         return hammingDistance;
     }
 
-    /**
-     * Convert a solution to binary string representation.
-     */
+    /** Encode a real-valued solution into a fixed-length bit string. */
     private String solutionToBinaryString(double[] solution) {
         StringBuilder binaryString = new StringBuilder();
 
         for (int d = 0; d < dimensions; d++) {
-            // Normalize the value to [0, 1] range
+            // Normalize to [0, 1]
             double normalizedValue = (solution[d] - lowerBound[d]) / (upperBound[d] - lowerBound[d]);
 
-            // Convert to integer in range [0, 2^bitsPerDimension - 1]
+            // Map to integer in [0, 2^bitsPerDimension - 1]
             int maxValue = (1 << bitsPerDimension) - 1;
             int intValue = (int) Math.round(normalizedValue * maxValue);
 
-            // Convert to binary string with fixed length
+            // Left-pad to a fixed bit width
             String binaryPart = Integer.toBinaryString(intValue);
             while (binaryPart.length() < bitsPerDimension) {
                 binaryPart = "0" + binaryPart;
@@ -294,9 +273,7 @@ public class ExtendedFireflyAlgorithm {
         return binaryString.toString();
     }
 
-    /**
-     * Reinitialize a firefly randomly.
-     */
+    /** Reinitialize a firefly uniformly within bounds and evaluate. */
     private void reinitializeFirefly(int index) {
         for (int d = 0; d < dimensions; d++) {
             fireflies[index][d] = lowerBound[d] + Math.random() * (upperBound[d] - lowerBound[d]);
@@ -306,23 +283,19 @@ public class ExtendedFireflyAlgorithm {
         updateBest(fireflies[index], brightness[index]);
     }
 
-    /**
-     * Move firefly i towards firefly j based on attractiveness.
-     *
-     * Extended Firefly Algorithm (EFA) modification:
-     * Uses attractiveness with a minimum floor to prevent β from vanishing,
-     * ensuring distant fireflies still influence each other.
-     */
+    /** Move firefly i toward j using normalized distance and floored β. */
     private void moveFirefly(int i, int j) {
-        double distance = euclideanDistance(fireflies[i], fireflies[j]);
+    double distance = normalizedDistance(fireflies[i], fireflies[j]);
 
-        // Use attractiveness with floor
-        double beta = computeAttractivenessWithMin(distance, gamma, beta0, betaMin);
+    // Use attractiveness with floor
+    double raw = beta0 * Math.exp(-gamma * distance * distance);
+    double beta = (raw < betaMin) ? betaMin : raw;
+    if (raw < betaMin) { iterBetaFlooredCount++; }
 
         double deltaSq = 0.0;
         for (int d = 0; d < dimensions; d++) {
-            // Inertia scales the random step (noise), not the coordinate itself
-            double noiseScale = currentInertia * currentStepFactor + 0.25 * alpha; // blend in some alpha for stability
+            // Inertia scales noise; add a small alpha blend for stability
+            double noiseScale = currentInertia * currentStepFactor + 0.25 * alpha;
             double old = fireflies[i][d];
             double updated = old
                             + beta * (fireflies[j][d] - old)
@@ -332,20 +305,18 @@ public class ExtendedFireflyAlgorithm {
             double diff = updated - old;
             deltaSq += diff * diff;
         }
-        // Accumulate iteration diagnostics
+        // Diagnostics
         double stepNorm = Math.sqrt(deltaSq / Math.max(1, dimensions));
         iterStepSum += stepNorm; iterStepCount++;
         iterBetaSum += beta; iterBetaCount++;
         iterMovesToward++;
     }
 
-    /**
-     * Random walk for a given firefly.
-     */
+    /** Random walk for a given firefly (pure exploration). */
     private void randomWalk(int i) {
         double deltaSq = 0.0;
         for (int d = 0; d < dimensions; d++) {
-            // Pure random exploration using adaptive noise; no coordinate scaling by inertia
+            // Pure exploration (no attraction)
             double noiseScale = currentInertia * currentStepFactor + 0.25 * alpha;
             double old = fireflies[i][d];
             double updated = old + noiseScale * (Math.random() - 0.5);
@@ -359,14 +330,12 @@ public class ExtendedFireflyAlgorithm {
         iterRandomWalks++;
     }
 
-    /**
-     * Random walk for the best firefly to avoid stagnation.
-     */
+    /** Try to improve the best solution with a small random perturbation. */
     private void randomWalkBest() {
         // Propose a perturbation of the current best; accept only if it improves the objective
         double[] candidate = Arrays.copyOf(bestSolution, dimensions);
         for (int d = 0; d < dimensions; d++) {
-            // Apply same adaptive noise scaling; do not scale coordinate directly by inertia
+            // Use same noise scaling as other moves
             double noiseScale = currentInertia * currentStepFactor + 0.25 * alpha;
             candidate[d] = candidate[d] + noiseScale * (Math.random() - 0.5);
             candidate[d] = clamp(candidate[d], d);
@@ -375,9 +344,7 @@ public class ExtendedFireflyAlgorithm {
         updateBest(candidate, value);
     }
 
-    // --------------------------------------------------------------
-    // Optional setters for experimentation/tuning (do not break ctor)
-    // --------------------------------------------------------------
+    // Optional setters for tuning (constructor remains stable)
     public void setInertiaSchedule(double w1, double w2, double b) {
         this.inertiaW1 = w1;
         this.inertiaW2 = w2;
@@ -388,45 +355,44 @@ public class ExtendedFireflyAlgorithm {
         this.theta = theta;
     }
 
-    // ------------------- Diagnostics getters -------------------
+    /** Explicitly set gamma (light absorption). */
+    public void setGamma(double gamma) { this.gamma = gamma; }
+    /** Current gamma value. */
+    public double getGamma() { return this.gamma; }
+
+    /**
+     * Tune gamma from a desired influence radius r0 on the normalized distance scale.
+     * Sets gamma = -ln(tau) / r0^2 where tau = beta(r0)/beta0, tau in (0,1).
+     * Example: r0=1, tau=0.6 => gamma≈0.5108
+     */
+    public void tuneGammaByInfluenceRadius(double r0, double tau) {
+        double rr = Math.max(1e-9, r0);
+        double tt = Math.min(0.999999, Math.max(1e-9, tau));
+        this.gamma = -Math.log(tt) / (rr * rr);
+    }
+
+    // Diagnostics getters
     public double getCurrentInertia() { return currentInertia; }
     public double getCurrentStepFactor() { return currentStepFactor; }
     public double getLastAvgStep() { return lastAvgStep; }
     public double getLastAvgBeta() { return lastAvgBeta; }
+    public double getLastFlooredBetaRate() { return lastFlooredBetaRate; }
     public int getLastMovesTowardCount() { return lastMovesToward; }
     public int getLastRandomWalkCount() { return lastRandomWalks; }
 
-    /**
-     * Compute the self-adaptive inertia weight for the current iteration.
-     *
-     * This method should not mutate state; it just returns the scalar w_t.
-     *
-     * Think of this as a "knob" that starts near w1 and slowly moves toward w2 as the algorithm runs from iteration 1 to T.
-     * The parameter b controls how quickly it slides from w1 to w2.
-     *
-     * @param t current iteration (1-based recommended)
-     * @param T maximum number of iterations (generations)
-     * @param w1 initial inertia weight (e.g., 0.9)
-     * @param w2 final inertia weight (e.g., 0.4)
-     * @param b decay strength (e.g., 1.0)
-     * @return the inertia weight w_t for iteration t
-     */
+    /** Compute inertia weight w_t in [w1, w2] using a log-shaped decay. */
     public double computeSelfAdaptiveInertiaWeight(int t, int T, double w1, double w2, double b) {
 
-        // If any inputs are not real numbers, we cannot compute a sensible value, so return NaN.
+        // Guard invalid inputs
         if (Double.isNaN(w1) || Double.isNaN(w2) || Double.isNaN(b)) {
             return Double.NaN;
         }
 
-        // Keep iteration values in a safe range.
-        // - We force T to be at least 1 so we can use it in divisions/logs.
-        // - We clamp t into [1, T] so "current iteration" is always valid.
+        // Clamp iteration domain
         int Tmax = Math.max(1, T);
         int tt   = Math.min(Math.max(1, t), Tmax);
 
-        // Compute the progress term log_T(t) = ln(t)/ln(T), which smoothly
-        // - scales from 0 (when t=1) to 1 (when t=T). If T<=1, ln(T) is not
-        // - useful, so we use a simple linear progress instead.
+        // progress in [0,1]: log_T(t) or linear fallback
         double logDen = Math.log(Tmax);
         double progress;
         if (logDen > 0.0) {
@@ -436,13 +402,10 @@ public class ExtendedFireflyAlgorithm {
             progress = (Tmax == 1) ? 1.0 : (double) (tt - 1) / (double) (Tmax - 1);
         }
 
-        // Apply the formula: w_t = w1 - b * (w1 - w2) * progress
-        // - When t=1, progress≈0 so w_t≈w1 (more exploration).
-        // - When t=T, progress≈1 so w_t≈w1 - b*(w1-w2).
-        // - If b=1, this becomes w2.
+        // w_t moves from w1 toward w2; b controls speed
         double wt = w1 - b * (w1 - w2) * progress;
 
-        // Keep the result between w1 and w2 so it never overshoots (for ex., when b>1).
+        // Clamp to [min(w1,w2), max(w1,w2)]
         double lo = Math.min(w1, w2);
         double hi = Math.max(w1, w2);
         if (wt < lo) wt = lo;
@@ -451,49 +414,30 @@ public class ExtendedFireflyAlgorithm {
         return wt;
     }
 
-    /**
-     * Compute the dynamic step-size factor c used to scale the random step component.
-     *
-     * This method should not mutate state; it just returns the scalar c for iteration t.
-     *
-     * It starts larger and shrinks as t grows, which means big exploratory moves early and small fine-tuning moves later.
-     *
-     * @param t current iteration (1-based recommended)
-     * @param T maximum number of iterations (generations)
-     * @param theta decay rate per dimension (e.g., 0.9)
-     * @param D problem dimension (e.g., this.dimensions)
-     * @return the dynamic step-size factor c for iteration t
-     */
+    /** Compute dynamic step size c with dimension-aware theta and a small decaying floor. */
     public double computeDynamicStepFactor(int t, int T, double theta, int D) {
 
-        // Quick safety check for invalid numbers.
+        // Guard invalid inputs
         if (Double.isNaN(theta)) {
             return Double.NaN;
         }
 
-        // - T must be at least 1.
+    // Clamp domains
         int Tmax = Math.max(1, T);
-
-        // - t is clamped into [1, T].
         int tt   = Math.min(Math.max(1, t), Tmax);
-
-        // - D (problem dimension) must not be negative.
         int dim  = Math.max(0, D);
 
-        // Dimension-compensated theta: make theta^D approximately theta^D0,
-        // where D0 is a baseline dimension (e.g., 50). This avoids exponential collapse
-        // for large D while preserving the intent of the theta parameter.
+    // Compensate theta for dimension so theta^D is stable around a baseline D0
         double thRaw = Math.max(0.0, Math.min(1.0, theta));
         final double D0 = 50.0; // baseline dimension; tune if desired
         double th = Math.pow(thRaw, D0 / Math.max(1.0, (double) dim));
 
-        // Compute c using the formula: c = theta_adj^D * T * e^{ -t / T }
+    // c = th^D * T * exp(-t/T)
         double scaleDim = Math.pow(th, dim); // effectively ~ theta^D0
         double decay    = Math.exp(-(double) tt / (double) Tmax); // e^{-t/T}: exponential decay from ~1 (early) to ~e^{-1} (at t=T).
         double c        = scaleDim * (double) Tmax * decay; // combined result to compute c
 
-        // Add a small, decaying floor based on the average decision range to avoid
-        // vanishing steps when ranges are large or theta is conservative.
+        // Add a small, decaying floor based on average range to avoid vanishing steps
         try {
             double avgRange = 0.0;
             if (lowerBound != null && upperBound != null && lowerBound.length == upperBound.length) {
@@ -501,63 +445,40 @@ public class ExtendedFireflyAlgorithm {
                 for (int k = 0; k < L; k++) avgRange += Math.max(0.0, upperBound[k] - lowerBound[k]);
                 avgRange /= Math.max(1, L);
             }
-            // Floor is 0.1% of avg range, decaying with the same schedule
+            // Floor = 0.1% of avg range, decays with exp(-t/T)
             double cMin = (avgRange > 0.0 ? 0.001 * avgRange * decay : 0.0);
             c = Math.max(c, cMin);
         } catch (Throwable ignore) {
-            // Keep c as computed if bounds are unavailable
+            // Use c as computed if bounds are unavailable
         }
 
-        // Ensure non-negative and finite
+        // Keep non-negative and finite
         if (!Double.isFinite(c) || c < 0) c = 0.0;
         return c;
     }
 
-    /**
-     * Extended Firefly Algorithm (EFA) attractiveness function with a minimum floor.
-     *
-     * In the baseline Firefly Algorithm (Yang, 2009), the attractiveness is defined as:
-     *     β(r) = β0 * exp(-γ * r^2)
-     * which decays exponentially with distance r.
-     *
-     * However, for large r, this value can approach zero, meaning distant fireflies
-     * stop influencing each other. To prevent this "vanishing attractiveness" issue,
-     * we enforce a minimum attractiveness floor βmin:
-     *     β(r) = max(β0 * exp(-γ * r^2), βmin)
-     *
-     * This ensures that even at large distances, fireflies maintain at least some
-     * influence on one another, preserving exploration in the search space.
-     *
-     * @param r       distance between fireflies i and j (non-negative)
-     * @param gamma   light absorption coefficient (γ)
-     * @param beta0   base attractiveness at r = 0 (β0)
-     * @param betaMin minimum attractiveness floor (e.g., 0.2)
-     * @return        attractiveness value β(r) with floor applied
-     */
+    /** Compute β(r) with a minimum floor: max(β0*exp(-γ r^2), βmin). */
 
     public double computeAttractivenessWithMin(double r, double gamma, double beta0, double betaMin) {
         double beta = beta0 * Math.exp(-gamma * r * r); // Baseline FA formula
         return Math.max(beta, betaMin); // Enforce minimum floor for EFA
     }
 
+    /** Clamp a coordinate to [lowerBound[d], upperBound[d]]. */
     private double clamp(double v, int d) {
         if (v < lowerBound[d]) return lowerBound[d];
         if (v > upperBound[d]) return upperBound[d];
         return v;
     }
 
-    /**
-     * Calculate attractiveness β(r) = β0 * exp(-γ * r^2).
-     */
+    /** Baseline β without floor (kept for reference). */
     @SuppressWarnings("unused")
     private double calculateAttractiveness(int i, int j) {
         double distance = euclideanDistance(fireflies[i], fireflies[j]);    // Baseline FA attractiveness (Yang 2009):
         return beta0 * Math.exp(-gamma * distance * distance);              // Currently unused, but kept for reference/comparison.
     }
 
-    /**
-     * Euclidean distance between two points.
-     */
+    /** Euclidean distance (unscaled). */
     private double euclideanDistance(double[] a, double[] b) {
         double sum = 0;
         for (int d = 0; d < dimensions; d++) {
@@ -567,8 +488,20 @@ public class ExtendedFireflyAlgorithm {
     }
 
     /**
-     * Update the global best solution if a better one is found.
+     * Normalized RMS distance: each axis scaled by (ub - lb), then averaged.
+     * This avoids √D growth and keeps distances near O(1) across dimensions.
      */
+    private double normalizedDistance(double[] a, double[] b) {
+        double sum = 0.0;
+        for (int d = 0; d < dimensions; d++) {
+            double range = Math.max(1e-12, upperBound[d] - lowerBound[d]);
+            double diff = (a[d] - b[d]) / range;
+            sum += diff * diff;
+        }
+        return Math.sqrt(sum / Math.max(1, dimensions));
+    }
+
+    /** Update the global best if improved (minimization). */
     private void updateBest(double[] candidate, double value) {
         if (value < bestValue) {
             bestValue = value;
@@ -576,37 +509,27 @@ public class ExtendedFireflyAlgorithm {
         }
     }
 
-    /**
-     * Get the best solution found.
-     */
+    /** Best solution vector. */
     public double[] getBestSolution() {
         return bestSolution;
     }
 
-    /**
-     * Get the best objective value found.
-     */
+    /** Best objective value (lower is better). */
     public double getBestValue() {
         return bestValue;
     }
 
-    /**
-     * Print results.
-     */
+    /** Print the best objective value. */
     public void printResult() {
         System.out.println("Best value = " + bestValue);
     }
 
-    /**
-     * Progress listener to receive per-iteration updates.
-     */
+    /** Set per-iteration progress listener. */
     public void setProgressListener(ProgressListener listener) {
         this.progressListener = listener;
     }
 
-    /**
-     * Step listener to receive updates after each firefly update within a generation.
-     */
+    /** Set per-firefly step listener. */
     public void setStepListener(StepListener listener) {
         this.stepListener = listener;
     }
