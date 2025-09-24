@@ -117,7 +117,7 @@ public class ExtendedFireflyAlgorithm {
         this.alpha0 = alpha0;
         this.alphaFinal = alphaFinal;
         this.generations = generations;
-        this.diversityConstant = 0.5;
+        this.diversityConstant = 5;
         this.bitsPerDimension = 8;
         this.stringLength = dimensions * bitsPerDimension;
 
@@ -205,7 +205,7 @@ public class ExtendedFireflyAlgorithm {
 
     /** Diversity control using Hamming distance. Returns reinit count. */
     private int applyDiversityControl(int generation) {
-        double c = diversityConstant * Math.exp(-0.001 * generation);
+        double c = (diversityConstant * 0.05) * Math.exp(-0.001 * generation);
         double threshold = c * stringLength; // TH = c × L
         int reinitializedCount = 0;
         boolean[] reinitialized = new boolean[numFireflies];
