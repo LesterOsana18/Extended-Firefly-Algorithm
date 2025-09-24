@@ -111,7 +111,6 @@ public class ThesisRunner {
                 }
 
                 // Optional: Count the number of times the firefly algorithm was reinitialized per iteration
-                if (reinitializedCount > 0) {
                 String logLine = String.format(
                     java.util.Locale.US,
                     "%4d | %d%n",
@@ -124,7 +123,6 @@ public class ThesisRunner {
 
                     // Optional
                     // System.out.printf("Iter %d | Reinitialized %d fireflies%n", generation, reinitializedCount);
-                }
 
 
                 // Append adaptive metrics row (CSV)
@@ -166,8 +164,6 @@ public class ThesisRunner {
             // Added after rebase: paths for metrics and reinitialization logs
             java.nio.file.Path metricsPath = java.nio.file.Path.of("out", "adaptive_metrics.csv");
             java.nio.file.Path reinitLogPath = java.nio.file.Path.of("out", "reinit.log");
-            // Some runs may also produce a human-friendly reinitialization summary text file
-            java.nio.file.Path reinitTxtPath = java.nio.file.Path.of("out", "reinitialization.txt");
 
             var flow = (data.lat != null && data.lon != null) ?
                 FlowAllocator.allocate(A, currentPerClass, data.lat, data.lon) :
@@ -212,10 +208,6 @@ public class ThesisRunner {
             System.out.println("Wrote iteration log to: " + logPath.toString());
             System.out.println("Wrote adaptive metrics CSV to: " + metricsPath.toString());
             System.out.println("Wrote reinitialization log to: " + reinitLogPath.toString());
-            // Only print the human-readable summary if it exists (it may be generated elsewhere)
-            if (java.nio.file.Files.exists(reinitTxtPath)) {
-                System.out.println("Wrote reinitialization summary to: " + reinitTxtPath.toString());
-            }
             System.out.println(line());
             System.out.println();
 
