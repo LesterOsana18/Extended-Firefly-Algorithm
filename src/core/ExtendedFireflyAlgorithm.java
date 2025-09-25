@@ -183,47 +183,37 @@ public class ExtendedFireflyAlgorithm {
     }
 
     /**
-     * Calculate Hamming distance between two fireflies' solutions.
-     * Uses binary encoding of the continuous values.
+     * Calculate Hamming distance between two fireflies' solutions without using strings.
+     * Uses direct bitwise operations for memory efficiency.
+     * This replaces our method that takes two solution arrays.
      */
     private double calculateHammingDistance(double[] solution1, double[] solution2) {
-        String binaryStr1 = solutionToBinaryString(solution1);
-        String binaryStr2 = solutionToBinaryString(solution2);
-
         int hammingDistance = 0;
-        for (int k = 0; k < stringLength; k++) {
-            if (binaryStr1.charAt(k) != binaryStr2.charAt(k)) {
-                hammingDistance++;
-            }
+
+        // Process each dimension of both solutions
+        for (int d = 0; d < dimensions; d++) {
+            // Convert both values to integers in one step
+            int intValue1 = solutionToIntegerBits(solution1[d], d);
+            int intValue2 = solutionToIntegerBits(solution2[d], d);
+
+            // XOR to find different bits, then count them
+            int xorResult = intValue1 ^ intValue2;
+            hammingDistance += Integer.bitCount(xorResult);
         }
 
         return hammingDistance;
     }
 
     /**
-     * Convert a solution to binary string representation.
+     * Convert a single dimension value to integer bits representation.
      */
-    private String solutionToBinaryString(double[] solution) {
-        StringBuilder binaryString = new StringBuilder();
+    private int solutionToIntegerBits(double value, int dimension) {
+        // Normalize the value to [0, 1] range
+        double normalizedValue = (value - lowerBound[dimension]) / (upperBound[dimension] - lowerBound[dimension]);
 
-        for (int d = 0; d < dimensions; d++) {
-            // Normalize the value to [0, 1] range
-            double normalizedValue = (solution[d] - lowerBound[d]) / (upperBound[d] - lowerBound[d]);
-
-            // Convert to integer in range [0, 2^bitsPerDimension - 1]
-            int maxValue = (1 << bitsPerDimension) - 1;
-            int intValue = (int) Math.round(normalizedValue * maxValue);
-
-            // Convert to binary string with fixed length
-            String binaryPart = Integer.toBinaryString(intValue);
-            while (binaryPart.length() < bitsPerDimension) {
-                binaryPart = "0" + binaryPart;
-            }
-
-            binaryString.append(binaryPart);
-        }
-
-        return binaryString.toString();
+        // Convert to integer in range [0, 2^bitsPerDimension - 1]
+        int maxValue = (1 << bitsPerDimension) - 1;
+        return (int) Math.round(normalizedValue * maxValue);
     }
 
     /**
