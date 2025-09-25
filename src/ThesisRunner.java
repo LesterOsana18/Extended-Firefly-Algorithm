@@ -5,6 +5,9 @@ import core.ObjectiveFunction;
 import objectives.ThesisObjective;
 
 public class ThesisRunner {
+    private static long executionTimeMs;
+    private static double memoryUsedMB;
+
     public static void main(String[] args) {
         try {
             System.out.println(banner("Run Starting"));
@@ -119,7 +122,23 @@ public class ThesisRunner {
 
             });
 
+            long beforeMem = getUsedMemory();
+            long startTime = System.nanoTime();
+
             fa.optimize();
+
+			long endTime = System.nanoTime();
+			long afterMem = getUsedMemory();
+
+
+            executionTimeMs = (endTime - startTime) / 1_000_000;
+            memoryUsedMB = (afterMem - beforeMem) / (1024.0 * 1024.0);
+
+	        System.out.println("==== Profiling: Extended FA ====");
+	        System.out.println("Execution time: " + executionTimeMs + " ms");
+	        System.out.println("Memory used: " + String.format("%.2f", memoryUsedMB) + " MB");
+	        System.out.println("================================");
+            System.out.println();
 
             System.out.println(line());
             System.out.println();
@@ -314,5 +333,10 @@ public class ThesisRunner {
 
     private static String line() {
         return "=".repeat(BANNER_WIDTH);
+    }
+
+    private static long getUsedMemory() {
+        Runtime rt = Runtime.getRuntime();
+        return rt.totalMemory() - rt.freeMemory();
     }
 }
