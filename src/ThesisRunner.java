@@ -56,6 +56,9 @@ public class ThesisRunner {
             final StringBuilder metricsCsv = new StringBuilder();
             metricsCsv.append("generation,w_t,c,avg_step,avg_beta,floored_beta_rate,moves_toward,random_walks\n");
 
+            final StringBuilder objectiveBreakdownLog = new StringBuilder();
+            objectiveBreakdownLog.append("=== Objective breakdown log ===\n");
+
             //Firefly Algorithm Parameters
             ExtendedFireflyAlgorithm fa = new ExtendedFireflyAlgorithm(
                 thesisObj,
@@ -97,12 +100,24 @@ public class ThesisRunner {
                     }
                 }
                 double fit = estimateFitness(Aiter, data, 1e-6);
+                ObjectiveBreakdown breakdown = computeObjectiveComponents(Aiter, data, 1e-6);
 
                 // Log every iteration to file buffer
                 iterationLog.append(String.format(
                     java.util.Locale.US,
                     "Iter %d: Fitness Score (Maximization) = %." + precision + "f%n",
                     generation, fit
+                ));
+
+                objectiveBreakdownLog.append(String.format(
+                    java.util.Locale.US,
+                    "Iter %d: obj1=%.4f obj2=%.4f obj3=%.4f obj4=%.4f | fitness=%.12f%n",
+                    generation,
+                    breakdown.obj1,
+                    breakdown.obj2,
+                    breakdown.obj3,
+                    breakdown.obj4,
+                    breakdown.fitness
                 ));
 
                 // Print Fitness Score to terminal every 50 iterations
@@ -164,6 +179,7 @@ public class ThesisRunner {
             // Added after rebase: paths for metrics and reinitialization logs
             java.nio.file.Path metricsPath = java.nio.file.Path.of("out", "adaptive_metrics.csv");
             java.nio.file.Path reinitLogPath = java.nio.file.Path.of("out", "reinit.log");
+            java.nio.file.Path objectiveLogPath = java.nio.file.Path.of("out", "objective-breakdown.log");
 
             var flow = (data.lat != null && data.lon != null) ?
                 FlowAllocator.allocate(A, currentPerClass, data.lat, data.lon) :
@@ -186,6 +202,7 @@ public class ThesisRunner {
                 java.nio.file.Files.createDirectories(logPath.getParent());
                 java.nio.file.Files.writeString(logPath, iterationLog.toString(), java.nio.charset.StandardCharsets.UTF_8);
                 java.nio.file.Files.writeString(metricsPath, metricsCsv.toString(), java.nio.charset.StandardCharsets.UTF_8);
+                java.nio.file.Files.writeString(objectiveLogPath, objectiveBreakdownLog.toString(), java.nio.charset.StandardCharsets.UTF_8);
             } catch (Exception logEx) {
                 System.err.println("Failed to write iteration log: " + logEx.getMessage());
             }
@@ -208,6 +225,7 @@ public class ThesisRunner {
             System.out.println("Wrote iteration log to: " + logPath.toString());
             System.out.println("Wrote adaptive metrics CSV to: " + metricsPath.toString());
             System.out.println("Wrote reinitialization log to: " + reinitLogPath.toString());
+            System.out.println("Wrote objective breakdown log to: " + objectiveLogPath.toString());
             System.out.println(line());
             System.out.println();
 
@@ -325,6 +343,50 @@ public class ThesisRunner {
         return penalty;
     }
 
+    private static ObjectiveBreakdown computeObjectiveComponents(double[][] A, core.DataLoader.Data data, double eps) {
+        int Z = data.Z, C = data.C;
+        double[] totalPerI = new double[Z];
+        double P = 0.0;
+        for (int i = 0; i < Z; i++) {
+            double s = 0.0;
+            for (int c = 0; c < C; c++) s += A[i][c];
+            totalPerI[i] = s;
+            P += s;
+        }
+        double denomP = Math.max(P, eps);
+
+        int Cz = 0;
+        for (int i = 0; i < Z; i++) if (totalPerI[i] > 0) Cz++;
+        double obj1 = (double) Cz / (double) Z;
+
+        double obj2sum = 0.0;
+        for (int i = 0; i < Z; i++) {
+            double logTerm = Math.log(1.0 + Math.max(0.0, data.r[i]));
+            for (int c = 0; c < C; c++) obj2sum += A[i][c] * logTerm;
+        }
+        double obj2 = obj2sum / denomP;
+
+        double mean = 0.0; for (double v : totalPerI) mean += v; mean /= Math.max(1, Z);
+        double var = 0.0; for (double v : totalPerI) { double d = v - mean; var += d * d; }
+        double std = Math.sqrt(var / Math.max(1, Z));
+        double obj3 = std / (mean + eps);
+
+        double obj4sum = 0.0;
+        for (int i = 0; i < Z; i++) {
+            double Si = Math.max(0.0, data.r[i]) * Math.max(0.0, data.f[i]);
+            for (int c = 0; c < C; c++) {
+                double DiC = data.lambda[c] * (data.E[i] * Si) / (data.AC[i] + eps);
+                double denom = Math.max(DiC, eps);
+                double frac = Math.min(1.0, A[i][c] / denom);
+                obj4sum += frac;
+            }
+        }
+        double obj4 = obj4sum / (Z * C);
+
+        double fitness = obj1 + obj2 - obj3 + obj4;
+        return new ObjectiveBreakdown(obj1, obj2, obj3, obj4, fitness);
+    }
+
     // Banner Builder Width
     private static final int BANNER_WIDTH = 64;
 
@@ -338,5 +400,21 @@ public class ThesisRunner {
 
     private static String line() {
         return "=".repeat(BANNER_WIDTH);
+    }
+
+    private static final class ObjectiveBreakdown {
+        final double obj1;
+        final double obj2;
+        final double obj3;
+        final double obj4;
+        final double fitness;
+
+        ObjectiveBreakdown(double obj1, double obj2, double obj3, double obj4, double fitness) {
+            this.obj1 = obj1;
+            this.obj2 = obj2;
+            this.obj3 = obj3;
+            this.obj4 = obj4;
+            this.fitness = fitness;
+        }
     }
 }
