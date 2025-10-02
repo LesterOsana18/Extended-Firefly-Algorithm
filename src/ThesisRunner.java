@@ -328,7 +328,7 @@ public class ThesisRunner {
             }
         }
         double obj4 = obj4sum / (Z * C);
-        return obj1 + obj2 - obj3 + obj4;
+        return ThesisObjective.combineComponents(obj1, obj2, obj3, obj4);
     }
 
     private static double estimateSupplyPenalty(double[][] A, core.DataLoader.Data data) {

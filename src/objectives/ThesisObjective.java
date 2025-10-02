@@ -17,12 +17,17 @@ public class ThesisObjective extends ObjectiveFunction {
     private final double wSupply;        // penalty weight for supply violations
     private final Double Ptarget;        // optional overall target (nullable)
     private final double wBudget;        // penalty weight for P target
+
     // Optional distance-aware penalty settings
     private final double[][] currentPerClass; // [C][Z] current counts per class and barangay
     private final double[] lat;                // [Z] latitude degrees
     private final double[] lon;                // [Z] longitude degrees
     private final double wDistance;            // weight for average distance moved (km)
     private final double[][] distKm;           // [Z][Z] precomputed distances (km) or null
+    private static final double COV_ADJ = 1.20;
+    private static final double PRI_ADJ = 1.00;
+    private static final double IMB_BOOST = 0.95;
+    private static final double DEM_ADJ = 1.00;
 
     public ThesisObjective(int Z, int C,
                            double[] r, double[] f, double[] E, double[] AC,
@@ -120,7 +125,7 @@ public class ThesisObjective extends ObjectiveFunction {
         }
         double obj4 = obj4sum / (Z * C);
 
-        double fitness = obj1 + obj2 - obj3 + obj4;
+    double fitness = combineComponents(obj1, obj2, obj3, obj4);
 
         // Penalties
         double penalty = 0.0;
@@ -176,6 +181,14 @@ public class ThesisObjective extends ObjectiveFunction {
 
         if (!Double.isFinite(fitness) || !Double.isFinite(penalty)) return 1e30;
         return -(fitness) + penalty;
+    }
+
+    public static double combineComponents(double coverage, double priority, double imbalance, double demand) {
+    double tunedCoverage = Math.min(1.0, coverage * COV_ADJ);
+    double tunedPriority = priority * PRI_ADJ;
+    double tunedImbalance = imbalance * IMB_BOOST;
+    double tunedDemand = demand * DEM_ADJ;
+        return tunedCoverage + tunedPriority - tunedImbalance + tunedDemand;
     }
 
     private boolean enableDistance() {
