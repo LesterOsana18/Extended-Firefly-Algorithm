@@ -63,7 +63,7 @@ public class ThesisRunner {
             ExtendedFireflyAlgorithm fa = new ExtendedFireflyAlgorithm(
                 thesisObj,
                 data, //This part is added for Objective Function Filtering
-                50,
+                100,
                 lower,
                 upper,
                 1.0,
@@ -383,7 +383,7 @@ public class ThesisRunner {
         }
         double obj4 = obj4sum / (Z * C);
 
-        double fitness = obj1 + obj2 - obj3 + obj4;
+        double fitness = ThesisObjective.combineComponents(obj1, obj2, obj3, obj4);
         return new ObjectiveBreakdown(obj1, obj2, obj3, obj4, fitness);
     }
 
