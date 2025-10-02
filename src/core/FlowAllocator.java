@@ -26,23 +26,51 @@ public final class FlowAllocator {
 
         for (int c = 0; c < C; c++) {
             double[] current = currentPerClass[c];
-            double[] demand = new double[Z];
             double[] surplus = new double[Z];
+            double[] deficit = new double[Z];
+
             for (int i = 0; i < Z; i++) {
-                double need = Math.max(0.0, A[i][c] - current[i]);
-                double extra = Math.max(0.0, current[i] - A[i][c]);
-                demand[i] = need;
-                surplus[i] = extra;
+                double alloc = Math.max(0.0, Math.rint(A[i][c]));
+                flows[c][i][i] = alloc;
+
+                double supply = Math.max(0.0, Math.rint(current[i]));
+                if (supply > alloc + 1e-12) {
+                    surplus[i] = supply - alloc;
+                } else if (alloc > supply + 1e-12) {
+                    deficit[i] = alloc - supply;
+                }
             }
+
             int iSur = 0, iDef = 0;
             while (true) {
                 while (iSur < Z && surplus[iSur] <= 1e-12) iSur++;
-                while (iDef < Z && demand[iDef] <= 1e-12) iDef++;
+                while (iDef < Z && deficit[iDef] <= 1e-12) iDef++;
                 if (iSur >= Z || iDef >= Z) break;
-                double moved = Math.min(surplus[iSur], demand[iDef]);
+
+                double moved = Math.min(surplus[iSur], deficit[iDef]);
+                if (moved <= 1e-12) {
+                    surplus[iSur] = 0.0;
+                    deficit[iDef] = 0.0;
+                    continue;
+                }
+
                 flows[c][iSur][iDef] += moved;
+                flows[c][iDef][iDef] -= moved;
+                if (flows[c][iDef][iDef] < 0.0) flows[c][iDef][iDef] = 0.0;
+
                 surplus[iSur] -= moved;
-                demand[iDef] -= moved;
+                deficit[iDef] -= moved;
+            }
+
+            for (int i = 0; i < Z; i++) {
+                for (int j = 0; j < Z; j++) {
+                    double val = flows[c][i][j];
+                    if (Math.abs(val) <= 1e-9) {
+                        flows[c][i][j] = 0.0;
+                    } else {
+                        flows[c][i][j] = Math.rint(val);
+                    }
+                }
             }
         }
         return new Result(flows);
@@ -79,35 +107,70 @@ public final class FlowAllocator {
 
         for (int c = 0; c < C; c++) {
             double[] current = currentPerClass[c];
-            double[] demand = new double[Z];
             double[] surplus = new double[Z];
+            double[] deficit = new double[Z];
+
             for (int i = 0; i < Z; i++) {
-                double need = Math.max(0.0, A[i][c] - current[i]);
-                double extra = Math.max(0.0, current[i] - A[i][c]);
-                demand[i] = need;
-                surplus[i] = extra;
+                double alloc = Math.max(0.0, Math.rint(A[i][c]));
+                flows[c][i][i] = alloc;
+
+                double supply = Math.max(0.0, Math.rint(current[i]));
+                if (supply > alloc + 1e-12) {
+                    surplus[i] = supply - alloc;
+                } else if (alloc > supply + 1e-12) {
+                    deficit[i] = alloc - supply;
+                }
             }
 
-            // While there is remaining demand and surplus, match nearest pairs
+            // While there is remaining deficit and surplus, match nearest pairs
             while (true) {
-                int def = -1; double needMax = 0.0;
-                for (int i = 0; i < Z; i++) { if (demand[i] > 1e-12 && demand[i] > needMax) { needMax = demand[i]; def = i; } }
-                if (def == -1) break; // no more demand
+                int def = -1;
+                double needMax = 0.0;
+                for (int i = 0; i < Z; i++) {
+                    if (deficit[i] > 1e-12 && deficit[i] > needMax) {
+                        needMax = deficit[i];
+                        def = i;
+                    }
+                }
+                if (def == -1) break; // no more deficit
 
-                // Find nearest surplus to this deficit
-                int src = -1; double bestD = Double.POSITIVE_INFINITY;
+                int src = -1;
+                double bestD = Double.POSITIVE_INFINITY;
                 for (int j = 0; j < Z; j++) {
                     if (surplus[j] > 1e-12) {
                         double d = dist[j][def];
-                        if (d < bestD) { bestD = d; src = j; }
+                        if (d < bestD) {
+                            bestD = d;
+                            src = j;
+                        }
                     }
                 }
-                if (src == -1) break; // no more surplus
+                if (src == -1) break; // no surplus available
 
-                double moved = Math.min(surplus[src], demand[def]);
+                double moved = Math.min(surplus[src], deficit[def]);
+                if (moved <= 1e-12) {
+                    surplus[src] = 0.0;
+                    deficit[def] = 0.0;
+                    continue;
+                }
+
                 flows[c][src][def] += moved;
+                flows[c][def][def] -= moved;
+                if (flows[c][def][def] < 0.0) flows[c][def][def] = 0.0;
+
                 surplus[src] -= moved;
-                demand[def] -= moved;
+                deficit[def] -= moved;
+            }
+
+            for (int i = 0; i < Z; i++) {
+                for (int j = 0; j < Z; j++) {
+                    double val = flows[c][i][j];
+                    if (Math.abs(val) <= 1e-9) {
+                        flows[c][i][j] = 0.0;
+                    } else {
+                        flows[c][i][j] = Math.rint(val);
+                    }
+                }
             }
         }
 
