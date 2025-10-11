@@ -3,7 +3,7 @@
  *
  * Additions over the baseline FA (Yang, 2008):
  * - Objective filtering: discard infeasible candidates.
- * - Diversity control: Hamming distance based reinitialization.
+ * - Diversity control: Hamming distance-based reinitialization.
  * - Dynamic self-adaptation: inertia (w_t) and step-size (c).
  *
  * Authors: Rendel Abainza, Wendel de Dios, Lester Osana, John Paul Viado (PUP Manila, 2025)
